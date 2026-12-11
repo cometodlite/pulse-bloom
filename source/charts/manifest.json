@@ -66,8 +66,8 @@
         "subtitle": "",
         "audio": "assets/alice-is-want-you.mp3",
         "isTutorial": false,
-        "bpm": 125,
-        "offset": 0,
+        "bpm": 92.475,
+        "offset": 0.544,
         "duration": 189.48,
         "approach": 0.62,
         "ladder": [
@@ -94,7 +94,7 @@
         },
         "torment": {
           "file": "want-you_torment.json",
-          "noteCount": 1248,
+          "noteCount": 1247,
           "meta": {
             "level": 11,
             "approach": 0.85
@@ -107,8 +107,8 @@
         "id": "cut-your-string",
         "title": "ALICE IS — Cut Your String",
         "subtitle": "",
-        "bpm": 95.06,
-        "offset": 0,
+        "bpm": 95.04,
+        "offset": 0.217,
         "duration": 173.08,
         "ladder": [
           "chaotic",
@@ -128,7 +128,7 @@
         },
         "end": {
           "file": "cut-your-string_end.json",
-          "noteCount": 258,
+          "noteCount": 242,
           "meta": {
             "level": 9,
             "approach": 1.4
@@ -136,7 +136,7 @@
         },
         "torment": {
           "file": "cut-your-string_torment.json",
-          "noteCount": 473,
+          "noteCount": 495,
           "meta": {
             "level": 12,
             "approach": 1.6
@@ -151,8 +151,8 @@
         "subtitle": "",
         "audio": "assets/why-we-still-live.mp3",
         "isTutorial": false,
-        "bpm": 87.2,
-        "offset": 0,
+        "bpm": 87.49,
+        "offset": 0.363,
         "duration": 113.832,
         "approach": 0.9,
         "ladder": [
@@ -172,7 +172,7 @@
         },
         "end": {
           "file": "why-we-still-live_end.json",
-          "noteCount": 339,
+          "noteCount": 329,
           "meta": {
             "level": 7,
             "approach": 0.75
@@ -187,8 +187,8 @@
         "subtitle": "Dear. Min",
         "audio": "assets/dear-to-my-love.mp3",
         "isTutorial": false,
-        "bpm": 81.5,
-        "offset": 0,
+        "bpm": 76.5,
+        "offset": 0.01,
         "duration": 213.394,
         "approach": 1.0,
         "ladder": [
@@ -200,7 +200,7 @@
       "charts": {
         "chaotic": {
           "file": "dear-to-my-love_chaotic.json",
-          "noteCount": 540,
+          "noteCount": 538,
           "meta": {
             "level": 6,
             "approach": 1.0
@@ -208,7 +208,7 @@
         },
         "end": {
           "file": "dear-to-my-love_end.json",
-          "noteCount": 726,
+          "noteCount": 703,
           "meta": {
             "level": 8,
             "approach": 0.8
