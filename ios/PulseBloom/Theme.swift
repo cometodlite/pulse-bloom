@@ -22,6 +22,7 @@ struct SongTheme {
         case "cut-your-string": SongTheme(0x0f4a5e, 0x050f18, 0x5ee0ff)
         case "why-we-still-live": SongTheme(0x6b3f1c, 0x140b08, 0xffc46b)
         case "dear-to-my-love": SongTheme(0x1b5644, 0x06120f, 0x7dffc0)
+        case "0click": SongTheme(0x22305e, 0x070a18, 0xff8a5c)
         default: SongTheme(0x3d2c74, 0x0e0922, 0xb9a2ff)
         }
     }

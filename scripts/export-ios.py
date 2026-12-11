@@ -14,7 +14,7 @@ import re
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "ios" / "PulseBloom" / "Resources"
 # assets/app-state.js 의 PREVIEW_STARTS
-PREVIEW_STARTS = {"miss-master": 46, "want-you": 125, "cut-your-string": 53, "dear-to-my-love": 65.4, "why-we-still-live": 20.5}
+PREVIEW_STARTS = {"miss-master": 46, "want-you": 125, "cut-your-string": 53, "dear-to-my-love": 65.4, "why-we-still-live": 20.5, "0click": 116}
 KINDS = {"tap", "hold", "stair", "swipe", "flower"}
 EXTRA = ROOT / "source" / "ios-charts"
 
