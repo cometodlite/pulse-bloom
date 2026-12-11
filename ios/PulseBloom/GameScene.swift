@@ -167,7 +167,7 @@ final class GameScene: SKScene {
         background.position = CGPoint(x: size.width / 2, y: size.height / 2)
         background.zPosition = -10
         addChild(background)
-        addDriftingLights()
+        if !lite { addDriftingLights() }
 
         beatGlow.texture = GameScene.glowTexture
         beatGlow.size = CGSize(width: size.width * 1.6, height: 180)
@@ -602,22 +602,24 @@ final class GameScene: SKScene {
 
     /// 성능 측정 (`-perf` 실행 인자): 5초마다 프레임 간격·update 시간·노드 수를 로그로 남긴다.
     private let perf = ProcessInfo.processInfo.arguments.contains("-perf")
-    private var perfLast = 0.0, perfWindow = 0.0, perfFrames = 0, perfSlow = 0, perfWorst = 0.0, perfWork = 0.0
+    /// 측정용 (`-lite`): 선 글로우·떠다니는 빛을 끄고 그리기 부담을 비교한다.
+    private let lite = ProcessInfo.processInfo.arguments.contains("-lite")
+    private var perfLast = 0.0, perfWindow = 0.0, perfFrames = 0, perfSlow = 0, perfWorst = 0.0, perfWork = 0.0, perfWorkMax = 0.0
 
     private func perfSample(_ currentTime: TimeInterval, work: Double) {
         guard perf, phase == .playing else { perfLast = 0; return }
         if perfLast > 0 {
             let dt = currentTime - perfLast
             let target = 1.0 / Double(Settings.preferredFramesPerSecond)
-            perfFrames += 1; perfWindow += dt; perfWork += work
+            perfFrames += 1; perfWindow += dt; perfWork += work; perfWorkMax = max(perfWorkMax, work)
             perfWorst = max(perfWorst, dt)
             if dt > target * 1.5 { perfSlow += 1 }
             if perfWindow >= 5 {
-                NSLog("PERF t=%.0f fps=%.1f slow=%d worst=%.1fms update=%.2fms nodes=%d clock=%.1fms",
+                NSLog("PERF t=%.0f fps=%.1f slow=%d worst=%.1fms update=%.2fms max=%.2fms nodes=%d clock=%.1fms",
                       player?.position() ?? 0, Double(perfFrames) / perfWindow, perfSlow, perfWorst * 1000,
-                      perfWork / Double(perfFrames) * 1000, playLayer.children.count,
+                      perfWork / Double(perfFrames) * 1000, perfWorkMax * 1000, playLayer.children.count,
                       (CACurrentMediaTime() - currentTime) * 1000)
-                perfWindow = 0; perfFrames = 0; perfSlow = 0; perfWorst = 0; perfWork = 0
+                perfWindow = 0; perfFrames = 0; perfSlow = 0; perfWorst = 0; perfWork = 0; perfWorkMax = 0
             }
         }
         perfLast = currentTime
@@ -976,7 +978,7 @@ final class GameScene: SKScene {
                 path.addLine(to: CGPoint(x: ring.position.x, y: size.height))
             }
             lines[lane].path = path
-            glows[lane].path = path
+            glows[lane].path = lite ? nil : path
         }
     }
 
@@ -1308,6 +1310,7 @@ final class GameScene: SKScene {
         let id = AnyHashable("auto-\(note.t)-\(note.x)")
         switch live.kind {
         case .tap:
+            if perf { player?.playClick() }
             touchDown(id, at: point, time: note.t)
             touchUp(id, time: note.t)
         case .hold:
