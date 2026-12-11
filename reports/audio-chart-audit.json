@@ -1,0 +1,378 @@
+{
+  "songs": [
+    {
+      "id": "miss-master",
+      "declaredDuration": 116.28,
+      "containerDuration": 116.279979,
+      "decodedDuration": 116.28,
+      "sampleRate": "48000",
+      "channels": 2,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "audioKeyMatches": true,
+      "matchingFiles": [
+        "source/alice-is-miss-master.mp3"
+      ],
+      "audioStats": [
+        "[Parsed_silencedetect_1 @ 0x79cac30b40] silence_start: 115.609396",
+        "[Parsed_astats_0 @ 0x79cac30a80] Peak level dB: 0.009097",
+        "[Parsed_astats_0 @ 0x79cac30a80] RMS level dB: -16.917016",
+        "[Parsed_astats_0 @ 0x79cac30a80] Peak level dB: -0.604027",
+        "[Parsed_astats_0 @ 0x79cac30a80] RMS level dB: -17.337821",
+        "[Parsed_astats_0 @ 0x79cac30a80] Peak level dB: 0.009097",
+        "[Parsed_astats_0 @ 0x79cac30a80] RMS level dB: -17.122324",
+        "[Parsed_silencedetect_1 @ 0x79cac30b40] silence_end: 116.279979 | silence_duration: 0.670583"
+      ],
+      "charts": [
+        {
+          "name": "normal",
+          "count": 49,
+          "types": {
+            "tap": 34,
+            "hold": 15
+          },
+          "first": 12.199,
+          "lastEnd": 112.46,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [],
+          "under60msCount": 0,
+          "peakNotesIn1Second": 1
+        }
+      ],
+      "samplesAboveFullScalePercent": 8.958263272249324e-06
+    },
+    {
+      "id": "want-you",
+      "declaredDuration": 189.48,
+      "containerDuration": 189.479979,
+      "decodedDuration": 189.48,
+      "sampleRate": "48000",
+      "channels": 2,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "audioKeyMatches": true,
+      "matchingFiles": [
+        "source/alice-is-want-you.mp3"
+      ],
+      "audioStats": [
+        "[Parsed_astats_0 @ 0x7997014a80] Peak level dB: -2.012477",
+        "[Parsed_astats_0 @ 0x7997014a80] RMS level dB: -14.983511",
+        "[Parsed_astats_0 @ 0x7997014a80] Peak level dB: -1.238624",
+        "[Parsed_astats_0 @ 0x7997014a80] RMS level dB: -15.252110",
+        "[Parsed_astats_0 @ 0x7997014a80] Peak level dB: -1.238624",
+        "[Parsed_astats_0 @ 0x7997014a80] RMS level dB: -15.115734"
+      ],
+      "charts": [
+        {
+          "name": "chaotic",
+          "count": 632,
+          "types": {
+            "tap": 631,
+            "hold": 1
+          },
+          "first": 0,
+          "lastEnd": 188.535,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [],
+          "under60msCount": 0,
+          "peakNotesIn1Second": 7
+        },
+        {
+          "name": "end",
+          "count": 862,
+          "types": {
+            "tap": 848,
+            "hold": 14
+          },
+          "first": 0.011,
+          "lastEnd": 189.112,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [
+            [
+              0.04,
+              2.619,
+              2.659
+            ]
+          ],
+          "under60msCount": 1,
+          "peakNotesIn1Second": 11
+        }
+      ],
+      "samplesAboveFullScalePercent": 0.0
+    },
+    {
+      "id": "cut-your-string",
+      "declaredDuration": 173.08,
+      "containerDuration": 173.079979,
+      "decodedDuration": 173.08,
+      "sampleRate": "48000",
+      "channels": 2,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "audioKeyMatches": true,
+      "matchingFiles": [],
+      "audioStats": [
+        "[Parsed_astats_0 @ 0x75bd00ca80] Peak level dB: -2.653128",
+        "[Parsed_astats_0 @ 0x75bd00ca80] RMS level dB: -15.615025",
+        "[Parsed_astats_0 @ 0x75bd00ca80] Peak level dB: -2.684814",
+        "[Parsed_astats_0 @ 0x75bd00ca80] RMS level dB: -15.400844",
+        "[Parsed_astats_0 @ 0x75bd00ca80] Peak level dB: -2.653128",
+        "[Parsed_astats_0 @ 0x75bd00ca80] RMS level dB: -15.506614"
+      ],
+      "charts": [
+        {
+          "name": "chaotic",
+          "count": 232,
+          "types": {
+            "tap": 211,
+            "hold": 21
+          },
+          "first": 11.5462,
+          "lastEnd": 168.7643,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [
+            [
+              0.0368,
+              156.1079,
+              156.1447
+            ],
+            [
+              0.042,
+              156.7335,
+              156.7755
+            ],
+            [
+              0.0473,
+              157.3577,
+              157.405
+            ]
+          ],
+          "under60msCount": 3,
+          "peakNotesIn1Second": 6
+        },
+        {
+          "name": "end",
+          "count": 258,
+          "types": {
+            "tap": 219,
+            "hold": 39
+          },
+          "first": 11.5462,
+          "lastEnd": 168.7643,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [
+            [
+              0.0004,
+              82.7696,
+              82.77
+            ],
+            [
+              0.0001,
+              90.348,
+              90.3481
+            ],
+            [
+              0.0004,
+              91.613,
+              91.6134
+            ],
+            [
+              0.0003,
+              108.405,
+              108.4053
+            ],
+            [
+              0.0368,
+              156.1079,
+              156.1447
+            ],
+            [
+              0.0473,
+              157.3577,
+              157.405
+            ]
+          ],
+          "under60msCount": 6,
+          "peakNotesIn1Second": 7
+        },
+        {
+          "name": "torment",
+          "count": 473,
+          "types": {
+            "tap": 469,
+            "hold": 4
+          },
+          "first": 1.788,
+          "lastEnd": 168.786,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [],
+          "under60msCount": 0,
+          "peakNotesIn1Second": 7
+        }
+      ],
+      "samplesAboveFullScalePercent": 0.0
+    },
+    {
+      "id": "why-we-still-live",
+      "declaredDuration": 113.832,
+      "containerDuration": 113.832,
+      "decodedDuration": 113.83201814058957,
+      "sampleRate": "48000",
+      "channels": 2,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "audioKeyMatches": true,
+      "matchingFiles": [
+        "assets/why-we-still-live.mp3"
+      ],
+      "audioStats": [
+        "[Parsed_astats_0 @ 0x78cb015200] Peak level dB: 6.472897",
+        "[Parsed_astats_0 @ 0x78cb015200] RMS level dB: -8.308429",
+        "[Parsed_astats_0 @ 0x78cb015200] Peak level dB: 7.630403",
+        "[Parsed_astats_0 @ 0x78cb015200] RMS level dB: -8.211419",
+        "[Parsed_astats_0 @ 0x78cb015200] Peak level dB: 7.630403",
+        "[Parsed_astats_0 @ 0x78cb015200] RMS level dB: -8.259653"
+      ],
+      "charts": [
+        {
+          "name": "chaotic",
+          "count": 217,
+          "types": {
+            "tap": 198,
+            "hold": 19
+          },
+          "first": 0,
+          "lastEnd": 109.721,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [],
+          "under60msCount": 0,
+          "peakNotesIn1Second": 4
+        },
+        {
+          "name": "end",
+          "count": 339,
+          "types": {
+            "tap": 271,
+            "hold": 65,
+            "drag": 3
+          },
+          "first": 0,
+          "lastEnd": 113.561,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [],
+          "under60msCount": 0,
+          "peakNotesIn1Second": 7
+        }
+      ],
+      "samplesAboveFullScalePercent": 1.4470795411952118
+    },
+    {
+      "id": "dear-to-my-love",
+      "declaredDuration": 213.394,
+      "containerDuration": 212.904563,
+      "decodedDuration": 213.3942857142857,
+      "sampleRate": "44100",
+      "channels": 2,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "audioKeyMatches": true,
+      "matchingFiles": [
+        "assets/dear-to-my-love.mp3"
+      ],
+      "audioStats": [
+        "[Parsed_silencedetect_1 @ 0x79e4c30b40] silence_start: 0",
+        "[Parsed_silencedetect_1 @ 0x79e4c30b40] silence_end: 0.812086 | silence_duration: 0.812086",
+        "[Parsed_silencedetect_1 @ 0x79e4c30b40] silence_start: 211.190045",
+        "[Parsed_astats_0 @ 0x79e4c30a80] Peak level dB: 2.053241",
+        "[Parsed_astats_0 @ 0x79e4c30a80] RMS level dB: -13.568816",
+        "[Parsed_astats_0 @ 0x79e4c30a80] Peak level dB: 2.750671",
+        "[Parsed_astats_0 @ 0x79e4c30a80] RMS level dB: -13.389655",
+        "[Parsed_astats_0 @ 0x79e4c30a80] Peak level dB: 2.750671",
+        "[Parsed_astats_0 @ 0x79e4c30a80] RMS level dB: -13.478312",
+        "[Parsed_silencedetect_1 @ 0x79e4c30b40] silence_end: 213.394286 | silence_duration: 2.20424"
+      ],
+      "charts": [
+        {
+          "name": "chaotic",
+          "count": 540,
+          "types": {
+            "tap": 480,
+            "hold": 60
+          },
+          "first": 0.786,
+          "lastEnd": 210.352,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [],
+          "under60msCount": 0,
+          "peakNotesIn1Second": 11
+        },
+        {
+          "name": "end",
+          "count": 731,
+          "types": {
+            "tap": 622,
+            "drag": 24,
+            "hold": 85
+          },
+          "first": 0.368,
+          "lastEnd": 213.129,
+          "issues": [],
+          "exactDuplicates": 0,
+          "under60ms": [],
+          "under60msCount": 0,
+          "peakNotesIn1Second": 11
+        }
+      ],
+      "samplesAboveFullScalePercent": 0.003676670611117912
+    }
+  ],
+  "sourceJSON": [
+    {
+      "path": "source/want-you_chaotic_timing.json",
+      "declared": 815,
+      "actual": 815,
+      "adjusted": 815,
+      "adjustmentMismatches": 0,
+      "unsorted": 0,
+      "liveCount": 632,
+      "sharedAdjustedTimes": 1
+    },
+    {
+      "path": "source/miss-master_timing.json",
+      "declared": 49,
+      "actual": 49,
+      "adjusted": 49,
+      "adjustmentMismatches": 0,
+      "unsorted": 0,
+      "liveCount": 49,
+      "sharedAdjustedTimes": 5
+    },
+    {
+      "path": "source/backups/cut-your-string_torment_v2_bpm129_variant.json"
+    },
+    {
+      "path": "source/backups/cut-your-string_torment_kalpa-midi_backup.json"
+    }
+  ],
+  "backgroundAudio": [
+    {
+      "file": "assets/title.mp3",
+      "decodeReturnCode": 0,
+      "errors": ""
+    },
+    {
+      "file": "assets/intro.mp3",
+      "decodeReturnCode": 0,
+      "errors": ""
+    }
+  ]
+}
