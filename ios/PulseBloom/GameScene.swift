@@ -1,0 +1,1332 @@
+import AVFoundation
+import SpriteKit
+import UIKit
+
+final class GameScene: SKScene {
+    private enum Phase { case idle, playing, paused, result, calibrating }
+
+    private struct MenuButton {
+        let node: SKNode
+        let action: () -> Void
+    }
+
+    private final class LiveNote {
+        enum State { case waiting, visible, held, done }
+        let note: Note
+        /// 크라우닝 모드에는 특수 노트가 없어서 탭으로 바꿔 친다.
+        let kind: Note.Kind
+        let color: UIColor
+        /// 같은 시각에 나오는 짝 (투클릭·투홀드)
+        var partner: Note?
+        /// 계단 탭에서 바로 다음 칸
+        var nextStair: Note?
+        /// 인피니트 플라워를 두드린 횟수
+        var taps = 0
+        var countLabel: SKLabelNode?
+        /// 몇 번째 선인지 (왼쪽부터 0)
+        var lane = 0
+        var state = State.waiting
+        var node: SKNode?
+        var tail: SKShapeNode?
+        var touch: AnyHashable?
+        var lastTick = 0.0
+        /// 크라우닝 모드에서 좁혀지는 링
+        var approachCircle: SKShapeNode?
+        let number: Int
+        init(note: Note, kind: Note.Kind, color: UIColor, number: Int) {
+            self.note = note
+            self.kind = kind
+            self.color = color
+            self.number = number
+        }
+    }
+
+    /// 화면에 닿아 있는 손가락 하나
+    private struct Finger {
+        /// 스와이프 거리를 재기 시작한 위치
+        var origin: CGPoint
+        var holding = false
+        var swiped = false
+    }
+
+    private static let colors: [UIColor] = [
+        UIColor(hex: 0xff5ea8), UIColor(hex: 0x5ee0ff), UIColor(hex: 0xb07cff),
+        UIColor(hex: 0xffd166), UIColor(hex: 0x5effa0),
+    ]
+
+    /// 곡 선택 화면으로 돌아가기
+    var onExit: () -> Void = {}
+    private let chart: Chart
+    private let safeTop: CGFloat
+    private var player: SongPlayer?
+    private var phase = Phase.idle
+    private var notes: [LiveNote] = []
+    private var fingers: [AnyHashable: Finger] = [:]
+    /// 오토플레이가 인피니트 플라워를 마지막으로 두드린 시각
+    private var autoFlowerTap = 0.0
+    private var keeper: ScoreKeeper
+    private var buttons: [MenuButton] = []
+    private var pausedPosition = 0.0
+    /// 이번 곡에서 맞힌 노트들의 타이밍 오차(초). 자동 보정에 쓴다.
+    private var hitErrors: [Double] = []
+    private var autoCalibrationMessage: String?
+    /// 결과 화면의 최고 기록 안내. 오토플레이면 nil.
+    private var recordMessage: String?
+    private var calibration: Calibration?
+    /// 보정 화면을 닫으면 돌아갈 곳
+    private var phaseBeforeCalibration = Phase.idle
+    private let startsInCalibration: Bool
+    private var overlay: Overlay?
+    private let theme: SongTheme
+    /// 크라우닝 모드는 다듬을 때까지 숨겨 둔다. `-crowning` 실행 인자로만 켤 수 있다.
+    private let mode: GameMode = ProcessInfo.processInfo.arguments.contains("-crowning") ? .crowning : .raining
+    private let judgeLine = SKSpriteNode()
+    private let scanLine = SKSpriteNode()
+    /// `-autoplay` 실행 인자: 모든 노트를 정확히 친다 (화면 확인용)
+    private let autoplay = ProcessInfo.processInfo.arguments.contains("-autoplay")
+
+    private let playLayer = SKNode()
+    private let menuLayer = SKNode()
+    private let scoreLabel = GameScene.label("", size: 26, font: "AvenirNext-Medium")
+    private let accuracyLabel = GameScene.label("", size: 12, color: UIColor.white.withAlphaComponent(0.6),
+                                                font: "AvenirNext-Medium")
+    private let comboLabel = GameScene.label("", size: 64, font: "AvenirNext-UltraLight")
+    private let comboCaption = GameScene.label("", size: 11, color: UIColor.white.withAlphaComponent(0.55),
+                                               font: "AvenirNext-Bold")
+    private let judgeLabel = GameScene.label("", size: 20, font: "AvenirNext-Heavy")
+    /// 다음 노트들을 잇는 선. 노트가 이 선을 타고 내려오는 것처럼 보인다.
+    /// 레이닝 모드의 선. 기본은 왼쪽·오른쪽 2개이고, 채보에 따라 1개로 합쳐지거나 3·4개로 나뉜다.
+    /// 크라우닝 모드는 0번 선만 쓴다.
+    private static let maxLines = 4
+    private let lines = (0..<GameScene.maxLines).map { _ in SKShapeNode() }
+    private let glows = (0..<GameScene.maxLines).map { _ in SKShapeNode() }
+    private var guideLine: SKShapeNode { lines[0] }
+    /// 판정선 위에서 다음 노트의 위치로 미리 이동하는 링
+    private let rings = (0..<GameScene.maxLines).map { _ in SKShapeNode() }
+    private let progressBar = SKSpriteNode(color: .white, size: CGSize(width: 0, height: 3))
+    private let captionLabel = GameScene.label("", size: 14, color: UIColor.white.withAlphaComponent(0.75))
+    private let pauseButton = SKShapeNode(circleOfRadius: 20)
+    private let calibrationStatus = GameScene.label("", size: 17)
+    /// 판정선 아래에서 박자에 맞춰 밝아지는 빛
+    private let beatGlow = SKSpriteNode()
+    private var tapTexture = SKTexture()
+    private var holdTexture = SKTexture()
+
+    private var lineY: CGFloat { size.height * 0.18 }
+    /// 노트 반지름. 설정의 채보 크기(작게/평균/크게)를 곱한다.
+    private let noteScale = Settings.noteSize.scale
+    private var radius: CGFloat { max(22, min(size.width, size.height) * 0.062) * noteScale }
+
+    init(size: CGSize, safeTop: CGFloat, chart: Chart, startsInCalibration: Bool) {
+        self.chart = chart
+        self.startsInCalibration = startsInCalibration
+        self.theme = SongTheme.of(chart.song.id)
+        self.safeTop = safeTop
+        self.keeper = ScoreKeeper(notes: chart.notes)
+        super.init(size: size)
+        backgroundColor = theme.bottom
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func didMove(to view: SKView) {
+        buildScene()
+        // 이어폰을 뽑거나 연결하면 지연이 달라지므로 멈춘다.
+        NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged(_:)),
+                                               name: AVAudioSession.routeChangeNotification, object: nil)
+        do {
+            player = try SongPlayer(resource: chart.audio)
+        } catch {
+            showMenu([("오디오를 불러올 수 없습니다", 18, .white)],
+                     buttons: [("곡 선택", { [unowned self] in onExit() })])
+            return
+        }
+        if startsInCalibration {
+            openCalibration()
+        } else {
+            startGame()
+        }
+    }
+
+    private func buildScene() {
+        let background = SKSpriteNode(texture: GameScene.gradient(size: size, theme: theme))
+        background.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        background.zPosition = -10
+        addChild(background)
+        addDriftingLights()
+
+        beatGlow.texture = GameScene.glowTexture
+        beatGlow.size = CGSize(width: size.width * 1.6, height: 180)
+        beatGlow.color = theme.accent
+        beatGlow.colorBlendFactor = 1
+        beatGlow.alpha = 0.15
+        beatGlow.position = CGPoint(x: size.width / 2, y: lineY)
+        beatGlow.zPosition = -3
+        addChild(beatGlow)
+
+        judgeLine.texture = GameScene.fadedLineTexture
+        judgeLine.size = CGSize(width: size.width, height: 2)
+        judgeLine.position = CGPoint(x: size.width / 2, y: lineY)
+        judgeLine.zPosition = -2
+        judgeLine.isHidden = mode == .crowning
+        addChild(judgeLine)
+
+        scanLine.color = .white
+        scanLine.size = CGSize(width: size.width, height: 3)
+        scanLine.position = CGPoint(x: size.width / 2, y: scanY(0))
+        scanLine.zPosition = 5
+        scanLine.isHidden = true
+        addChild(scanLine)
+
+        for lane in 0..<GameScene.maxLines {
+            let line = lines[lane], glow = glows[lane], ring = rings[lane]
+            line.strokeColor = UIColor.white.withAlphaComponent(0.8)
+            line.lineWidth = 2
+            line.lineJoin = .round
+            line.zPosition = -1
+            glow.strokeColor = theme.accent.withAlphaComponent(0.22)
+            glow.lineWidth = 12
+            glow.lineCap = .round
+            glow.zPosition = -1.5
+            ring.path = CGPath(ellipseIn: CGRect(x: -radius * 1.35, y: -radius * 1.35,
+                                                 width: radius * 2.7, height: radius * 2.7),
+                               transform: nil)
+            ring.strokeColor = .white
+            ring.lineWidth = 3
+            ring.fillColor = theme.accent.withAlphaComponent(0.12)
+            ring.position = CGPoint(x: size.width * (lane == 0 ? 0.3 : 0.7), y: lineY)
+            ring.isHidden = true
+        }
+
+        tapTexture = noteTexture(filled: true)
+        holdTexture = noteTexture(filled: false)
+
+        // 점수는 오른쪽 위, 일시정지는 왼쪽 위, 콤보는 가운데
+        let top = size.height - safeTop
+        scoreLabel.horizontalAlignmentMode = .right
+        scoreLabel.position = CGPoint(x: size.width - 22, y: top - 36)
+        accuracyLabel.horizontalAlignmentMode = .right
+        accuracyLabel.position = CGPoint(x: size.width - 22, y: top - 56)
+        comboLabel.position = CGPoint(x: size.width / 2, y: top - 136)
+        comboCaption.position = CGPoint(x: size.width / 2, y: top - 156)
+        judgeLabel.position = CGPoint(x: size.width / 2, y: lineY + 120)
+        progressBar.color = theme.accent
+        progressBar.anchorPoint = CGPoint(x: 0, y: 0.5)
+        progressBar.position = CGPoint(x: 0, y: 2)
+        captionLabel.position = CGPoint(x: size.width / 2, y: size.height * 0.66)
+        captionLabel.numberOfLines = 0
+        captionLabel.preferredMaxLayoutWidth = size.width - 48
+
+        let songName = GameScene.label(chart.title, size: 12, color: UIColor.white.withAlphaComponent(0.55))
+        songName.horizontalAlignmentMode = .left
+        songName.position = CGPoint(x: 22, y: 34)
+        let levelName = GameScene.label("\(chart.level.name) \(chart.level.level)", size: 12,
+                                        color: chart.level.color, font: "AvenirNext-Bold")
+        levelName.horizontalAlignmentMode = .right
+        levelName.position = CGPoint(x: size.width - 22, y: 34)
+
+        pauseButton.fillColor = UIColor.white.withAlphaComponent(0.12)
+        pauseButton.strokeColor = .clear
+        pauseButton.position = CGPoint(x: 42, y: top - 38)
+        pauseButton.zPosition = 10
+        for dx in [-4.0, 4.0] {
+            let bar = SKShapeNode(rectOf: CGSize(width: 4, height: 15), cornerRadius: 2)
+            bar.fillColor = .white
+            bar.strokeColor = .clear
+            bar.position = CGPoint(x: dx, y: 0)
+            pauseButton.addChild(bar)
+        }
+        pauseButton.isHidden = true
+        menuLayer.zPosition = 20
+        (glows + lines + rings).forEach(addChild)
+        [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel,
+         captionLabel, progressBar, songName, levelName, pauseButton, playLayer, menuLayer].forEach(addChild)
+    }
+
+    /// 배경에서 천천히 떠오르는 빛 방울
+    private func addDriftingLights() {
+        for _ in 0..<9 {
+            let light = SKSpriteNode(texture: GameScene.glowTexture)
+            let side = CGFloat.random(in: 70...220)
+            light.size = CGSize(width: side, height: side)
+            light.color = theme.accent
+            light.colorBlendFactor = 1
+            light.alpha = .random(in: 0.05...0.14)
+            light.position = CGPoint(x: .random(in: 0...size.width), y: .random(in: 0...size.height))
+            light.zPosition = -8
+            addChild(light)
+            let rise = SKAction.moveBy(x: .random(in: -40...40), y: .random(in: 60...140),
+                                       duration: .random(in: 7...12))
+            rise.timingMode = .easeInEaseOut
+            light.run(.repeatForever(.sequence([rise, rise.reversed()])))
+        }
+    }
+
+    // MARK: - 흐름
+
+    private func startGame() {
+        guard let player else { return }
+        playLayer.removeAllChildren()
+        keeper = ScoreKeeper(notes: chart.notes)
+        hitErrors = []
+        autoCalibrationMessage = nil
+        recordMessage = nil
+        fingers = [:]
+        autoFlowerTap = 0
+        notes = chart.notes.enumerated().map {
+            // 크라우닝 모드는 네 개씩 같은 색으로 묶어 1~4 번호를 붙인다.
+            let color = mode == .raining ? theme.accent : GameScene.colors[($0 / 4) % GameScene.colors.count]
+            let kind = mode == .crowning && $1.type != .hold ? .tap : $1.type
+            return LiveNote(note: $1, kind: kind, color: color, number: $0 % 4 + 1)
+        }
+        linkNotes()
+        updateHUD()
+        judgeLabel.removeAllActions()
+        judgeLabel.text = ""
+        progressBar.size.width = 0
+        showTitleCard()
+        play(player, from: -(chart.approach + 2))
+    }
+
+    /// 노트가 나오기 전에 곡 이름을 잠깐 보여준다.
+    private func showTitleCard() {
+        let card = SKNode()
+        let title = GameScene.label(chart.title, size: 26, font: "AppleSDGothicNeo-Bold")
+        let level = GameScene.label("\(chart.level.name) · Lv.\(chart.level.level)", size: 14,
+                                    color: chart.level.color, font: "AvenirNext-Bold")
+        level.position = CGPoint(x: 0, y: -30)
+        card.addChild(title)
+        card.addChild(level)
+        card.position = CGPoint(x: size.width / 2, y: size.height * 0.52)
+        card.alpha = 0
+        playLayer.addChild(card)
+        card.run(.sequence([.fadeIn(withDuration: 0.25), .wait(forDuration: 1.1),
+                            .fadeOut(withDuration: 0.4), .removeFromParent()]))
+    }
+
+    private func play(_ player: SongPlayer, from position: Double) {
+        // 곡 중간에 오프셋을 바꿨다면 이전 기록은 기준이 달라서 버린다.
+        if player.inputOffset != InputOffset.seconds { hitErrors = [] }
+        player.inputOffset = InputOffset.seconds
+        do {
+            try player.play(from: position)
+        } catch {
+            pausedPosition = position
+            phase = .paused
+            dismissOverlay()
+            showMenu([("재생에 실패했습니다", 18, .white)],
+                     buttons: [("다시 시도", { [unowned self] in resumeGame() }),
+                               ("곡 선택", { [unowned self] in quitGame() })])
+            return
+        }
+        clearMenu()
+        dismissOverlay()
+        phase = .playing
+        playLayer.isPaused = false
+        playLayer.alpha = 1
+        pauseButton.isHidden = false
+        rings.forEach { $0.isHidden = mode == .crowning }
+        judgeLine.isHidden = mode == .crowning
+        scanLine.isHidden = mode != .crowning
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    private func pauseGame() {
+        guard phase == .playing, let player else { return }
+        // 일시정지하면 누르고 있던 홀드는 손을 뗀 것으로 처리한다.
+        let now = player.songTime()
+        for live in notes where live.state == .held {
+            finishHold(live, at: now)
+        }
+        pausedPosition = player.position()
+        player.stop()
+        fingers = [:]
+        UIApplication.shared.isIdleTimerDisabled = false
+        showPauseScreen()
+    }
+
+    private func showPauseScreen() {
+        phase = .paused
+        pauseButton.isHidden = true
+        playLayer.isPaused = true
+        captionLabel.text = ""
+        present(PauseOverlay(chart: chart,
+                             resume: { [unowned self] in resumeGame() },
+                             restart: { [unowned self] in startGame() },
+                             calibrate: { [unowned self] in openCalibration() },
+                             quit: { [unowned self] in quitGame() }))
+    }
+
+    /// 박자를 다시 잡을 수 있게 2초 앞에서부터 이어서 재생한다.
+    private func resumeGame() {
+        guard let player else { return }
+        play(player, from: max(pausedPosition - 2, -(chart.approach + 2)))
+    }
+
+    private func quitGame() {
+        player?.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+        onExit()
+    }
+
+    private func finishGame() {
+        player?.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+        captionLabel.text = ""
+        pauseButton.isHidden = true
+        hideTrack()
+        applyAutoCalibration()
+        saveRecord()
+        showResult()
+    }
+
+    private func saveRecord() {
+        guard !autoplay else { return }
+        let previous = Records().submit(keeper.record, song: chart.song.id,
+                                        difficulty: chart.level.difficulty)
+        if let previous, keeper.finalScore <= previous.score {
+            recordMessage = "최고 기록 \(previous.score.formatted()) (\(previous.grade))"
+        } else if let previous {
+            recordMessage = "신기록! +\((keeper.finalScore - previous.score).formatted())"
+        } else {
+            recordMessage = "첫 기록!"
+        }
+    }
+
+    private func applyAutoCalibration() {
+        guard InputOffset.isAutomatic,
+              let change = InputOffset.adjustment(for: hitErrors) else { return }
+        let before = InputOffset.text
+        InputOffset.milliseconds += change
+        autoCalibrationMessage = "자동 보정 \(before) → \(InputOffset.text)"
+        // 같은 기록으로 두 번 보정하지 않는다.
+        hitErrors = []
+    }
+
+    private func showResult() {
+        phase = .result
+        present(ResultOverlay(chart: chart, keeper: keeper,
+                              notices: [recordMessage, autoCalibrationMessage].compactMap { $0 },
+                              retry: { [unowned self] in startGame() },
+                              calibrate: { [unowned self] in openCalibration() },
+                              quit: { [unowned self] in quitGame() }))
+    }
+
+    private func present(_ next: Overlay) {
+        dismissOverlay()
+        clearMenu()
+        guard let view else { return }
+        next.show(in: view)
+        overlay = next
+    }
+
+    private func dismissOverlay() {
+        overlay?.removeFromSuperview()
+        overlay = nil
+    }
+
+    /// 전화, 홈 화면 이동 등으로 앱이 비활성화될 때
+    func interrupt() {
+        if phase == .playing {
+            pauseGame()
+        } else if phase == .calibrating, calibration != nil {
+            // 측정만 취소하고 보정 화면에 남는다.
+            calibration = nil
+            player?.stop()
+            showCalibration(status: "측정이 중단됐습니다")
+        }
+    }
+
+    @objc private func audioRouteChanged(_ notification: Notification) {
+        guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw),
+              reason == .oldDeviceUnavailable || reason == .newDeviceAvailable else { return }
+        DispatchQueue.main.async { [weak self] in self?.interrupt() }
+    }
+
+    // MARK: - 입력 보정
+
+    private func openCalibration() {
+        phaseBeforeCalibration = phase
+        phase = .calibrating
+        dismissOverlay()
+        hideTrack()
+        playLayer.alpha = 0
+        setHUD(hidden: true)
+        showCalibration(status: "시작을 누르고 소리에 맞춰 탭하세요")
+    }
+
+    private func showCalibration(status: String, result: Int? = nil) {
+        var items: [(String, () -> Void)] = []
+        if let result {
+            items.append(("✓ 측정값 적용", { [unowned self] in
+                InputOffset.milliseconds = result
+                showCalibration(status: "적용했습니다")
+            }))
+        }
+        items.append(("▶ 측정 시작", { [unowned self] in startMeasuring() }))
+        items.append(("− 5ms", { [unowned self] in nudgeOffset(-5) }))
+        items.append(("+ 5ms", { [unowned self] in nudgeOffset(5) }))
+        items.append(("자동 보정: \(InputOffset.isAutomatic ? "켜짐" : "꺼짐")", { [unowned self] in
+            InputOffset.isAutomatic.toggle()
+            showCalibration(status: InputOffset.isAutomatic
+                            ? "곡이 끝날 때마다 알아서 맞춥니다"
+                            : "자동 보정을 껐습니다")
+        }))
+        items.append(("완료", { [unowned self] in closeCalibration() }))
+        showMenu([("입력 보정", 30, .white),
+                  ("'딱' 소리 4번 뒤, 높은 소리에 맞춰 탭", 15, .lightGray),
+                  ("현재 오프셋 \(InputOffset.text)", 22, GameScene.colors[1])],
+                 buttons: items)
+        calibrationStatus.text = status
+        calibrationStatus.position = CGPoint(x: size.width / 2, y: lineY - 50)
+        menuLayer.addChild(calibrationStatus)
+    }
+
+    private func nudgeOffset(_ delta: Int) {
+        calibration = nil
+        player?.stop()
+        InputOffset.milliseconds += delta
+        showCalibration(status: "")
+    }
+
+    private func startMeasuring() {
+        guard let player else { return }
+        do {
+            let first = try player.playMetronome(beats: Calibration.beats,
+                                                 countIn: Calibration.countIn,
+                                                 interval: Calibration.interval)
+            calibration = Calibration(firstBeat: first)
+        } catch {
+            showCalibration(status: "소리를 재생할 수 없습니다")
+            return
+        }
+        // 측정 중에는 화면 어디를 눌러도 탭으로 센다.
+        showMenu([("소리에 맞춰 탭!", 28, .white)],
+                 buttons: [("취소", { [unowned self] in
+                     calibration = nil
+                     self.player?.stop()
+                     showCalibration(status: "")
+                 })])
+        calibrationStatus.text = "카운트인…"
+        calibrationStatus.position = CGPoint(x: size.width / 2, y: lineY - 50)
+        menuLayer.addChild(calibrationStatus)
+    }
+
+    private func finishMeasuring(_ finished: Calibration) {
+        calibration = nil
+        player?.stop()
+        if let ms = finished.resultMilliseconds {
+            let direction = ms >= 0 ? "늦게" : "빨리"
+            showCalibration(status: String(format: "측정값 %+dms (%@ 누름)", ms, direction), result: ms)
+        } else {
+            showCalibration(status: "탭이 부족합니다. 다시 측정해 주세요")
+        }
+    }
+
+    private func closeCalibration() {
+        calibration = nil
+        player?.stop()
+        clearMenu()
+        setHUD(hidden: false)
+        switch phaseBeforeCalibration {
+        case .paused: showPauseScreen()
+        case .result: showResult()
+        default: onExit()   // 곡 선택 화면에서 바로 들어온 경우
+        }
+    }
+
+    private func setHUD(hidden: Bool) {
+        [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel].forEach { $0.isHidden = hidden }
+    }
+
+    // MARK: - 메뉴
+
+    private func clearMenu() {
+        menuLayer.removeAllChildren()
+        buttons = []
+    }
+
+    private func showMenu(_ lines: [(String, CGFloat, UIColor)],
+                          buttons items: [(String, () -> Void)] = []) {
+        clearMenu()
+        let lineGap: CGFloat = 40
+        let buttonGap: CGFloat = 54
+        let height = CGFloat(lines.count) * lineGap + CGFloat(items.count) * buttonGap
+        var y = size.height * 0.5 + height / 2 - 20
+        for (text, fontSize, color) in lines {
+            let label = GameScene.label(text, size: fontSize, color: color)
+            label.position = CGPoint(x: size.width / 2, y: y)
+            menuLayer.addChild(label)
+            y -= lineGap
+        }
+        y -= 8
+        for (index, (title, action)) in items.enumerated() {
+            // 첫 번째 버튼은 흰색으로 채워 강조하고, 나머지는 얇은 테두리만 둔다.
+            let primary = index == 0
+            let box = SKShapeNode(rectOf: CGSize(width: 260, height: 46), cornerRadius: 23)
+            box.fillColor = primary ? .white : UIColor.white.withAlphaComponent(0.12)
+            box.strokeColor = .clear
+            box.position = CGPoint(x: size.width / 2, y: y)
+            let label = GameScene.label(title, size: 17,
+                                        color: primary ? Theme.ink : .white)
+            label.verticalAlignmentMode = .center
+            box.addChild(label)
+            menuLayer.addChild(box)
+            buttons.append(MenuButton(node: box, action: action))
+            y -= buttonGap
+        }
+    }
+
+    // MARK: - 매 프레임
+
+    override func update(_ currentTime: TimeInterval) {
+        if let calibration {
+            let now = CACurrentMediaTime()
+            if now > calibration.endTime {
+                finishMeasuring(calibration)
+            }
+            return
+        }
+        guard phase == .playing, let player else { return }
+        // 화면은 귀에 들리는 음악에 맞추고, 입력 보정은 판정에만 쓴다.
+        // (보정을 화면에도 넣으면 노트가 보정값만큼 음악과 어긋나 보인다.)
+        let now = player.position()
+        let judgeNow = now - player.inputOffset
+
+        for live in notes where live.state != .done {
+            let note = live.note
+            if live.state == .waiting {
+                // 채보는 시간순이라, 아직 안 보일 노트를 만나면 뒤는 볼 필요 없다.
+                // 변속 때문에 시간 대신 화면 거리로 본다.
+                if scroll.distance(note.t) - scroll.distance(now) > chart.approach { break }
+                spawn(live)
+            }
+            if autoplay { autoTouch(live, now: now) }
+            if live.state == .visible {
+                switch live.kind {
+                case .flower:
+                    if judgeNow > note.t + note.dur { finishFlower(live) }
+                case .stair where judgeNow >= note.t && judgeNow <= note.t + Judgement.missWindow
+                    && fingers.values.contains(where: { !$0.holding }):
+                    // 계단 탭은 누르고만 있으면 처리된다.
+                    hit(live, error: 0, touch: nil)
+                default:
+                    if judgeNow > note.t + Judgement.missWindow {
+                        judge(.miss, live)
+                        if live.kind == .hold { judge(.miss, live) }
+                        remove(live)
+                    }
+                }
+            }
+            if live.state == .held {
+                if judgeNow >= note.t + note.dur {
+                    finishHold(live, at: note.t + note.dur)
+                } else if now - live.lastTick > 0.09 {
+                    live.lastTick = now
+                    keeper.holdTick()
+                    updateHUD()
+                    bloom(at: hitPoint(note), color: live.color, count: 2)
+                }
+            }
+            position(live, now: now)
+        }
+
+        updateTrack(now: now)
+        pulse(now: now)
+        progressBar.size.width = size.width * CGFloat(min(max(now / chart.duration, 0), 1))
+
+        // 튜토리얼 자막은 레이닝 모드의 조작을 설명한다.
+        captionLabel.text = mode == .raining
+            ? chart.captions.first { now >= $0.t0 && now < $0.t1 }?.text ?? ""
+            : ""
+
+        if now > chart.duration + 1.2, notes.allSatisfy({ $0.state == .done }) {
+            finishGame()
+        }
+    }
+
+    // MARK: - 노트
+
+    private func x(_ note: Note) -> CGFloat {
+        min(max(CGFloat(note.x) * size.width, radius), size.width - radius)
+    }
+
+    private var fallSpeed: CGFloat { (size.height - lineY) / CGFloat(chart.approach) }
+    private lazy var scroll = Scroll(chart.level.speeds ?? [])
+
+    /// 지금(now)부터 time까지의 화면상 거리 (변속 반영)
+    private func gap(_ now: Double, _ time: Double) -> CGFloat {
+        CGFloat(scroll.distance(time) - scroll.distance(now)) * fallSpeed
+    }
+
+    /// 주어진 시각의 스캔라인 높이
+    private func scanY(_ time: Double) -> CGFloat {
+        let progress = ScanLine(bpm: chart.bpm, offset: chart.offset).progress(at: time)
+        let top = size.height * 0.76
+        let bottom = size.height * 0.16
+        return top - (top - bottom) * CGFloat(progress)
+    }
+
+    /// 노트를 쳐야 하는 화면 위치
+    private func hitPoint(_ note: Note) -> CGPoint {
+        switch mode {
+        case .raining:
+            return CGPoint(x: x(note), y: lineY)
+        case .crowning:
+            let margin = radius * 1.8
+            return CGPoint(x: min(max(CGFloat(note.x) * size.width, margin), size.width - margin),
+                           y: scanY(note.t))
+        }
+    }
+
+    private func spawn(_ live: LiveNote) {
+        if mode == .crowning {
+            spawnCircle(live)
+            return
+        }
+        let node = SKNode()
+        if live.partner != nil { addPairGlow(to: node, live) }
+        if live.kind == .hold {
+            let tail = SKShapeNode()
+            tail.fillColor = (live.partner == nil ? live.color : NoteArt.pairGold).withAlphaComponent(0.45)
+            tail.strokeColor = .clear
+            node.addChild(tail)
+            live.tail = tail
+        }
+        switch live.kind {
+        case .tap, .hold:
+            // 탭은 빛나는 흰 원, 홀드는 속이 빈 원
+            let head = SKSpriteNode(texture: live.kind == .hold ? holdTexture : tapTexture)
+            head.size = CGSize(width: radius * 3.4, height: radius * 3.4)
+            node.addChild(head)
+        case .stair:
+            if let next = live.nextStair {
+                // 다음 칸까지 잇는 띠. 어디까지 누르고 있어야 하는지 보여준다.
+                let path = CGMutablePath()
+                path.move(to: .zero)
+                path.addLine(to: CGPoint(x: x(next) - x(live.note),
+                                         y: gap(live.note.t, next.t)))
+                let band = SKShapeNode(path: path)
+                band.strokeColor = live.color.withAlphaComponent(0.55)
+                band.lineWidth = radius * 0.7
+                band.lineCap = .round
+                node.addChild(band)
+            }
+            let head = SKSpriteNode(texture: tapTexture)
+            head.size = CGSize(width: radius * 2.5, height: radius * 2.5)
+            head.zPosition = 0.1
+            node.addChild(head)
+        case .swipe:
+            let head = SKSpriteNode(texture: NoteArt.sakura(radius: radius,
+                                                            direction: live.note.dir ?? .right))
+            head.size = CGSize(width: radius * 4, height: radius * 4)
+            node.addChild(head)
+        case .flower:
+            let head = SKSpriteNode(texture: NoteArt.flower(radius: radius, color: live.color))
+            head.size = CGSize(width: radius * 4.6, height: radius * 4.6)
+            head.name = "flower"
+            head.run(.repeatForever(.rotate(byAngle: .pi * 2, duration: 8)))
+            node.addChild(head)
+            let count = GameScene.label("\(live.note.count ?? 1)", size: radius * 0.9,
+                                        font: "AvenirNext-Heavy")
+            count.verticalAlignmentMode = .center
+            node.addChild(count)
+            live.countLabel = count
+        }
+        if let hint = live.note.hint {
+            let label = GameScene.label(hint, size: 13)
+            label.position = CGPoint(x: 0, y: -radius - 22)
+            node.addChild(label)
+        }
+        playLayer.addChild(node)
+        live.node = node
+        live.state = .visible
+    }
+
+    /// 같은 시각의 탭끼리·홀드끼리 짝짓고, 이어지는 계단 탭을 연결한다.
+    private func linkNotes() {
+        guard mode == .raining else { return }
+        for (index, live) in notes.enumerated() {
+            let later = notes[(index + 1)...]
+            if live.kind == .tap || live.kind == .hold, live.partner == nil,
+               let other = later.prefix(while: { $0.note.t - live.note.t < 0.01 })
+                .first(where: { $0.kind == live.kind }) {
+                live.partner = other.note
+                other.partner = live.note
+            }
+            if live.kind == .stair {
+                live.nextStair = later
+                    .prefix(while: { $0.note.t - live.note.t <= 0.5 })
+                    .first(where: { $0.kind == .stair && $0.note.t > live.note.t })?.note
+            }
+        }
+        // 선 배정: 그 시각의 선 개수로 화면을 같은 너비로 나눠 x가 속한 칸의 선.
+        // 짝 노트는 서로 다른 선으로, 계단 탭은 첫 칸의 선을 끝까지 따른다.
+        var stairLane: [Double: Int] = [:]
+        for live in notes {
+            let count = chart.lineCount(at: live.note.t)
+            let column = { (x: Double) in min(Int(x * Double(count)), count - 1) }
+            if let partner = live.partner, count > 1 {
+                var left = column(min(live.note.x, partner.x))
+                var right = column(max(live.note.x, partner.x))
+                if left == right {
+                    if right + 1 < count { right += 1 } else { left -= 1 }
+                }
+                live.lane = live.note.x <= partner.x ? left : right
+            } else if live.kind == .stair, let lane = stairLane[live.note.t] {
+                live.lane = min(lane, count - 1)
+            } else {
+                live.lane = column(live.note.x)
+            }
+            if let next = live.nextStair { stairLane[next.t] = live.lane }
+        }
+    }
+
+    /// 투클릭·투홀드는 금빛으로 빛나고, 둘 사이를 선으로 잇는다.
+    private func addPairGlow(to node: SKNode, _ live: LiveNote) {
+        let glow = SKSpriteNode(texture: GameScene.glowTexture)
+        glow.size = CGSize(width: radius * 5.5, height: radius * 5.5)
+        glow.color = NoteArt.pairGold
+        glow.colorBlendFactor = 1
+        glow.zPosition = -0.2
+        glow.run(.repeatForever(.sequence([.fadeAlpha(to: 0.5, duration: 0.25),
+                                           .fadeAlpha(to: 1, duration: 0.25)])))
+        node.addChild(glow)
+        // 선은 한쪽에서만 그린다.
+        if let partner = live.partner, x(partner) > x(live.note) {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: radius, y: 0))
+            path.addLine(to: CGPoint(x: max(radius, x(partner) - x(live.note) - radius), y: 0))
+            let link = SKShapeNode(path: path)
+            link.strokeColor = NoteArt.pairGold
+            link.lineWidth = 3
+            node.addChild(link)
+        }
+    }
+
+    private func spawnCircle(_ live: LiveNote) {
+        let node = SKNode()
+        node.position = hitPoint(live.note)
+        // 먼저 칠 노트가 위에 보이게 한다.
+        node.zPosition = CGFloat(-live.note.t / 1000)
+
+        let body = SKShapeNode(circleOfRadius: radius * 1.25)
+        body.fillColor = live.color.withAlphaComponent(0.85)
+        body.strokeColor = .white
+        body.lineWidth = 3
+        node.addChild(body)
+
+        let number = GameScene.label("\(live.number)", size: radius, font: "AvenirNext-DemiBold")
+        number.verticalAlignmentMode = .center
+        number.zPosition = 0.0001
+        node.addChild(number)
+
+        if live.kind == .hold {
+            // 바깥 호의 길이가 남은 홀드 시간
+            let arc = SKShapeNode()
+            arc.strokeColor = .white
+            arc.lineWidth = 6
+            arc.lineCap = .round
+            node.addChild(arc)
+            live.tail = arc
+        }
+
+        let approach = SKShapeNode(circleOfRadius: radius * 1.25)
+        approach.strokeColor = live.color
+        approach.lineWidth = 3
+        approach.fillColor = .clear
+        node.addChild(approach)
+        live.approachCircle = approach
+
+        playLayer.addChild(node)
+        live.node = node
+        live.state = .visible
+    }
+
+    private func positionCircle(_ live: LiveNote, now: Double) {
+        guard let node = live.node else { return }
+        let untilHit = live.note.t - now
+        let remainingApproach = CGFloat(min(max(untilHit / chart.approach, 0), 1))
+        live.approachCircle?.setScale(1 + 2 * remainingApproach)
+        live.approachCircle?.isHidden = live.state == .held
+        node.alpha = min(1, (1 - remainingApproach) * 4)
+        if let arc = live.tail {
+            let left = live.state == .held
+                ? min(max((live.note.t + live.note.dur - now) / live.note.dur, 0), 1)
+                : 1
+            let path = CGMutablePath()
+            path.addArc(center: .zero, radius: radius * 1.6, startAngle: .pi / 2,
+                        endAngle: .pi / 2 - 2 * .pi * CGFloat(left) * 0.999, clockwise: true)
+            arc.path = path
+        }
+    }
+
+    private func updateTrack(now: Double) {
+        if mode == .crowning {
+            scanLine.position.y = scanY(now)
+            // 다음에 칠 순서대로 원들을 잇는다.
+            let path = CGMutablePath()
+            for live in notes where live.state == .visible {
+                guard let node = live.node else { continue }
+                if path.isEmpty { path.move(to: node.position) } else { path.addLine(to: node.position) }
+            }
+            guideLine.path = path.copy(dashingWithPhase: 0, lengths: [4, 10])
+            return
+        }
+        let active = chart.lineCount(at: now)
+        for lane in 0..<GameScene.maxLines {
+            let ring = rings[lane]
+            let upcoming = notes.lazy.filter { $0.lane == lane && $0.state != .done }
+            let next = upcoming.first
+            if lane < active {
+                // 화면에 아직 안 나온 다음 노트 쪽으로도 링은 미리 움직인다.
+                // 노트가 없으면 자기 칸의 가운데로 돌아간다.
+                let home = size.width * (CGFloat(lane) + 0.5) / CGFloat(active)
+                let target = next.map { x($0.note) } ?? home
+                ring.position.x += (target - ring.position.x) * 0.2
+            } else {
+                // 쉬는 선은 마지막 선의 링 뒤에 숨어 있다가, 나뉠 때 거기서 갈라져 나온다.
+                // 합쳐질 때는 그 링 쪽으로 미끄러져 들어간다.
+                ring.position.x += (rings[active - 1].position.x - ring.position.x) * 0.2
+            }
+            ring.isHidden = lane >= active
+            // 쉬는 선은 곧 나올 노트가 있을 때만 그린다 (갈라지는 모습).
+            guard lane < active || next != nil else {
+                lines[lane].path = nil
+                glows[lane].path = nil
+                continue
+            }
+            // 선은 화면 밖의 노트까지 부드러운 곡선으로 이어서 항상 흐르게 한다.
+            let path = CGMutablePath()
+            var last = ring.position
+            path.move(to: last)
+            for live in upcoming where live.note.t > now {
+                let point = CGPoint(x: x(live.note),
+                                    y: lineY + gap(now, live.note.t))
+                let middle = (last.y + point.y) / 2
+                path.addCurve(to: point,
+                              control1: CGPoint(x: last.x, y: middle),
+                              control2: CGPoint(x: point.x, y: middle))
+                last = point
+                if point.y > size.height { break }
+            }
+            // 이 선에 남은 노트가 없으면 위로 곧게 뻗어 자리를 지킨다.
+            if path.currentPoint == ring.position {
+                path.addLine(to: CGPoint(x: ring.position.x, y: size.height))
+            }
+            lines[lane].path = path
+            glows[lane].path = path
+        }
+    }
+
+    private func pulse(now: Double) {
+        var beat = ((now - chart.offset) * chart.bpm / 60).truncatingRemainder(dividingBy: 1)
+        if beat < 0 { beat += 1 }
+        let strength = CGFloat(max(0, 1 - beat * 3))
+        beatGlow.alpha = 0.12 + 0.22 * strength
+        rings.forEach { $0.setScale(1 + 0.08 * strength) }
+    }
+
+    private func hideTrack() {
+        rings.forEach { $0.isHidden = true }
+        scanLine.isHidden = true
+        (lines + glows).forEach { $0.path = nil }
+    }
+
+    private func position(_ live: LiveNote, now: Double) {
+        if mode == .crowning {
+            positionCircle(live, now: now)
+            return
+        }
+        guard let node = live.node else { return }
+        let untilHit = live.note.t - now
+        let held = live.state == .held
+        // 인피니트 플라워는 판정선에 닿으면 터질 때까지 그 자리에 머문다.
+        let stays = held || (live.kind == .flower && untilHit < 0)
+        node.position = CGPoint(x: x(live.note),
+                                y: stays ? lineY : lineY + gap(now, live.note.t))
+        if let tail = live.tail {
+            let end = live.note.t + live.note.dur
+            let width = radius * 0.9
+            let height = max(width, held ? max(0, gap(now, end)) : gap(live.note.t, end))
+            tail.path = CGPath(roundedRect: CGRect(x: -width / 2, y: 0, width: width, height: height),
+                               cornerWidth: width / 2, cornerHeight: width / 2, transform: nil)
+        }
+    }
+
+    private func remove(_ live: LiveNote) {
+        live.state = .done
+        live.node?.removeFromParent()
+        live.node = nil
+        live.tail = nil
+        live.approachCircle = nil
+        live.countLabel = nil
+    }
+
+    // MARK: - 판정
+
+    private func hit(_ live: LiveNote, error: Double, touch: AnyHashable?) {
+        let judgement: Judgement = live.kind == .swipe ? .swipe(error: error) : .head(error: error)
+        // 오토플레이, 누르고만 있던 계단 탭(touch == nil), 빗맞은 입력은 보정 표본에서 뺀다.
+        if !autoplay && touch != nil && live.kind != .swipe && judgement != .miss { hitErrors.append(error) }
+        judge(judgement, live)
+        if live.kind == .hold && judgement != .miss {
+            live.state = .held
+            live.touch = touch
+            live.lastTick = live.note.t + error
+            if let touch { fingers[touch]?.holding = true }
+        } else {
+            remove(live)
+        }
+    }
+
+    private func tapFlower(_ live: LiveNote) {
+        let needed = max(live.note.count ?? 1, 1)
+        live.taps += 1
+        live.countLabel?.text = "\(max(needed - live.taps, 0))"
+        let point = CGPoint(x: x(live.note), y: lineY)
+        bloom(at: point, color: live.color, count: 4)
+        if let head = live.node?.childNode(withName: "flower") {
+            // 두드릴수록 부풀어 오른다.
+            head.setScale(1 + 0.5 * CGFloat(live.taps) / CGFloat(needed))
+        }
+        if live.taps >= needed { finishFlower(live) }
+    }
+
+    private func finishFlower(_ live: LiveNote) {
+        let needed = max(live.note.count ?? 1, 1)
+        let judgement = Judgement.flower(fraction: Double(live.taps) / Double(needed))
+        if live.taps >= needed {
+            keeper.burstFlower()
+            let point = CGPoint(x: x(live.note), y: lineY)
+            for color in [live.color, .white, NoteArt.pairGold] {
+                bloom(at: point, color: color, count: 24)
+            }
+            let bonus = GameScene.label("BONUS +\(ScoreKeeper.flowerBonus.formatted())", size: 22,
+                                        color: NoteArt.pairGold, font: "AvenirNext-Heavy")
+            bonus.position = CGPoint(x: size.width / 2, y: lineY + 170)
+            playLayer.addChild(bonus)
+            bonus.run(.sequence([.group([.moveBy(x: 0, y: 40, duration: 0.8),
+                                         .sequence([.wait(forDuration: 0.5), .fadeOut(withDuration: 0.3)])]),
+                                 .removeFromParent()]))
+        }
+        judge(judgement, live)
+        remove(live)
+    }
+
+    private func finishHold(_ live: LiveNote, at time: Double) {
+        let fraction = (time - live.note.t) / max(live.note.dur, 0.001)
+        judge(.tail(heldFraction: fraction), live)
+        if let touch = live.touch {
+            fingers[touch]?.holding = false
+            if autoplay { fingers[touch] = nil }
+        }
+        remove(live)
+    }
+
+    private func judge(_ judgement: Judgement, _ live: LiveNote) {
+        keeper.apply(judgement)
+        updateHUD()
+        let point = hitPoint(live.note)
+        let (text, color): (String, UIColor) = switch judgement {
+        case .perfect: ("PERFECT", GameScene.colors[1])
+        case .good: ("GOOD", GameScene.colors[3])
+        case .miss: ("MISS", GameScene.colors[0])
+        }
+        judgeLabel.text = text
+        judgeLabel.fontColor = color
+        judgeLabel.removeAllActions()
+        judgeLabel.alpha = 1
+        judgeLabel.setScale(1.25)
+        judgeLabel.run(.sequence([.scale(to: 1, duration: 0.08), .wait(forDuration: 0.35),
+                                  .fadeOut(withDuration: 0.2)]))
+        if judgement != .miss {
+            burst(at: point, color: live.color)
+            bloom(at: point, color: live.color, count: judgement == .perfect ? 12 : 7)
+        }
+    }
+
+    /// 판정 순간 퍼지는 테두리. 레이닝은 마름모, 크라우닝은 원.
+    private func burst(at point: CGPoint, color: UIColor) {
+        let side = radius * 2
+        let diamond = mode == .raining
+            ? SKShapeNode(rectOf: CGSize(width: side, height: side))
+            : SKShapeNode(circleOfRadius: radius * 1.25)
+        diamond.strokeColor = color
+        diamond.lineWidth = 3
+        diamond.fillColor = .clear
+        diamond.position = point
+        diamond.zRotation = .pi / 4
+        playLayer.addChild(diamond)
+        let grow = SKAction.scale(to: 2.2, duration: 0.35)
+        grow.timingMode = .easeOut
+        diamond.run(.sequence([.group([grow, .fadeOut(withDuration: 0.35)]), .removeFromParent()]))
+    }
+
+    /// 꽃잎은 같은 텍스처를 돌려 써서, 노트가 빽빽한 채보에서도 가볍게 그린다.
+    private static let petalTexture: SKTexture = {
+        let size = CGSize(width: 24, height: 24)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.white.setFill()
+            context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: size))
+        }
+        return SKTexture(image: image)
+    }()
+
+    private func bloom(at point: CGPoint, color: UIColor, count: Int) {
+        // 빠른 채보에서는 노트를 가리지 않게 꽃잎을 줄인다.
+        for _ in 0..<(chart.approach < 1 ? (count + 1) / 2 : count) {
+            let petal = SKSpriteNode(texture: GameScene.petalTexture)
+            let diameter = CGFloat.random(in: 4...12)
+            petal.size = CGSize(width: diameter, height: diameter)
+            petal.color = color
+            petal.colorBlendFactor = 1
+            petal.position = point
+            playLayer.addChild(petal)
+            let angle = CGFloat.random(in: 0..<(2 * .pi))
+            let distance = CGFloat.random(in: 40...120)
+            let move = SKAction.moveBy(x: cos(angle) * distance, y: sin(angle) * distance, duration: 0.55)
+            move.timingMode = .easeOut
+            petal.run(.sequence([.group([move, .fadeOut(withDuration: 0.55)]), .removeFromParent()]))
+        }
+    }
+
+    private func updateHUD() {
+        scoreLabel.text = String(format: "%07d", keeper.score)
+        accuracyLabel.text = String(format: "%.2f%%", keeper.accuracy)
+        comboLabel.text = keeper.combo > 1 ? "\(keeper.combo)" : ""
+        comboCaption.text = keeper.combo > 1 ? "COMBO" : ""
+    }
+
+    // MARK: - 터치
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let location = touch.location(in: self)
+            if let button = buttons.first(where: { $0.node.contains(location) }) {
+                button.action()
+                return
+            }
+            if calibration != nil {
+                tapCalibration(touch)
+            } else if phase == .playing, let player {
+                if !pauseButton.isHidden,
+                   hypot(location.x - pauseButton.position.x, location.y - pauseButton.position.y) < 36 {
+                    pauseGame()
+                    return
+                }
+                player.playClick()
+                // 프레임 시각이 아니라 손가락이 실제로 닿은 시각으로 판정한다.
+                touchDown(ObjectIdentifier(touch), at: location, time: player.songTime(at: touch.timestamp))
+            }
+        }
+    }
+
+    private func tapCalibration(_ touch: UITouch) {
+        calibration?.tap(at: touch.timestamp)
+        let count = calibration?.errors.count ?? 0
+        calibrationStatus.text = count == 0 ? "카운트인…" : "측정 중… \(count) / \(Calibration.measured)"
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard phase == .playing, let player else { return }
+        for touch in touches {
+            touchMove(ObjectIdentifier(touch), to: touch.location(in: self),
+                      time: player.songTime(at: touch.timestamp))
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { release(touches) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { release(touches) }
+
+    private func release(_ touches: Set<UITouch>) {
+        guard phase == .playing, let player else { return }
+        for touch in touches {
+            touchUp(ObjectIdentifier(touch), time: player.songTime(at: touch.timestamp))
+        }
+    }
+
+    // 아래 세 함수는 실제 손가락과 오토플레이가 함께 쓴다.
+
+    private func touchDown(_ id: AnyHashable, at location: CGPoint, time: Double) {
+        fingers[id] = Finger(origin: location)
+        // 인피니트 플라워가 판정선에 있으면 모든 탭이 꽃으로 간다.
+        if let flower = notes.first(where: {
+            $0.state == .visible && $0.kind == .flower
+                && time >= $0.note.t - Judgement.missWindow && time <= $0.note.t + $0.note.dur
+        }) {
+            tapFlower(flower)
+            return
+        }
+        // 레이닝: 화면 어디를 눌러도 타이밍이 가장 가까운 노트를 친다.
+        // 크라우닝: 손가락이 그 원 위에 있어야 한다.
+        let target = notes
+            .filter { $0.state == .visible && abs($0.note.t - time) <= Judgement.missWindow }
+            .filter {
+                switch $0.kind {
+                case .tap, .hold: true
+                // 일찍 누른 손가락은 그대로 두면 제때 처리되므로 여기서 판정하지 않는다.
+                case .stair: time >= $0.note.t - 0.08
+                case .swipe, .flower: false
+                }
+            }
+            .filter {
+                guard mode == .crowning else { return true }
+                let point = hitPoint($0.note)
+                return hypot(location.x - point.x, location.y - point.y) <= radius * 2.2
+            }
+            .min {
+                // 동시에 나온 두 노트는 손가락에 가까운 쪽부터
+                let a = abs($0.note.t - time), b = abs($1.note.t - time)
+                if abs(a - b) > 0.005 { return a < b }
+                return abs(x($0.note) - location.x) < abs(x($1.note) - location.x)
+            }
+        if let target {
+            hit(target, error: time - target.note.t, touch: id)
+        }
+    }
+
+    private func touchMove(_ id: AnyHashable, to location: CGPoint, time: Double) {
+        guard var finger = fingers[id], !finger.holding, !finger.swiped else { return }
+        let dx = location.x - finger.origin.x
+        guard abs(dx) >= 36, abs(dx) > abs(location.y - finger.origin.y) else { return }
+        let direction: Note.Direction = dx > 0 ? .right : .left
+        let target = notes
+            .filter {
+                $0.state == .visible && $0.kind == .swipe && ($0.note.dir ?? .right) == direction
+                    && abs($0.note.t - time) <= Judgement.missWindow
+            }
+            .min { abs($0.note.t - time) < abs($1.note.t - time) }
+        if let target {
+            finger.swiped = true
+            fingers[id] = finger
+            hit(target, error: time - target.note.t, touch: id)
+        } else {
+            // 아직 때가 아니면 여기서부터 다시 잰다.
+            finger.origin = location
+            fingers[id] = finger
+        }
+    }
+
+    private func touchUp(_ id: AnyHashable, time: Double) {
+        for live in notes where live.state == .held && live.touch == id {
+            finishHold(live, at: time)
+        }
+        fingers[id] = nil
+    }
+
+    /// 오토플레이: 가짜 손가락으로 실제 입력과 같은 길을 거쳐 친다.
+    private func autoTouch(_ live: LiveNote, now: Double) {
+        let note = live.note
+        guard live.state == .visible, now >= note.t else { return }
+        let point = hitPoint(note)
+        let id = AnyHashable("auto-\(note.t)-\(note.x)")
+        switch live.kind {
+        case .tap:
+            touchDown(id, at: point, time: note.t)
+            touchUp(id, time: note.t)
+        case .hold:
+            // 손가락은 홀드가 끝날 때 finishHold에서 뗀다.
+            touchDown(id, at: point, time: note.t)
+        case .stair:
+            // 첫 칸에서 누르고, 마지막 칸에서 뗀다.
+            let stair = AnyHashable("auto-stair")
+            if fingers[stair] == nil { touchDown(stair, at: point, time: note.t) }
+            if live.nextStair == nil {
+                if live.state == .visible { hit(live, error: 0, touch: nil) }
+                fingers[stair] = nil
+            }
+        case .swipe:
+            let step: CGFloat = note.dir == .left ? -60 : 60
+            fingers[id] = Finger(origin: point)
+            touchMove(id, to: CGPoint(x: point.x + step, y: point.y), time: note.t)
+            fingers[id] = nil
+        case .flower:
+            let interval = note.dur / Double((note.count ?? 1) + 2)
+            if now - autoFlowerTap >= interval {
+                autoFlowerTap = now
+                touchDown(id, at: point, time: now)
+                touchUp(id, time: now)
+            }
+        }
+    }
+
+    // MARK: - 도우미
+
+    private static func gradient(size: CGSize, theme: SongTheme) -> SKTexture {
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            let colors = [theme.top.cgColor, theme.bottom.cgColor, theme.bottom.cgColor] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: colors, locations: [0, 0.7, 1]) else { return }
+            context.cgContext.drawLinearGradient(gradient, start: .zero,
+                                                 end: CGPoint(x: 0, y: size.height), options: [])
+        }
+        return SKTexture(image: image)
+    }
+
+    /// 가운데가 밝고 가장자리로 사라지는 둥근 빛
+    private static let glowTexture: SKTexture = {
+        let size = CGSize(width: 128, height: 128)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            let colors = [UIColor.white.cgColor, UIColor.white.withAlphaComponent(0).cgColor] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: colors, locations: [0, 1]) else { return }
+            let center = CGPoint(x: 64, y: 64)
+            context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                                                 endCenter: center, endRadius: 64, options: [])
+        }
+        return SKTexture(image: image)
+    }()
+
+    /// 양 끝이 흐려지는 가로선
+    private static let fadedLineTexture: SKTexture = {
+        let size = CGSize(width: 256, height: 2)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            let clear = UIColor.white.withAlphaComponent(0).cgColor
+            let solid = UIColor.white.withAlphaComponent(0.8).cgColor
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: [clear, solid, solid, clear] as CFArray,
+                                            locations: [0, 0.2, 0.8, 1]) else { return }
+            context.cgContext.drawLinearGradient(gradient, start: .zero,
+                                                 end: CGPoint(x: size.width, y: 0), options: [])
+        }
+        return SKTexture(image: image)
+    }()
+
+    /// 곡 색으로 빛나는 노트. 이미지 한 변은 반지름의 3.4배.
+    private func noteTexture(filled: Bool) -> SKTexture {
+        let side = radius * 3.4
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let cg = context.cgContext
+            let circle = CGRect(x: side / 2 - radius, y: side / 2 - radius,
+                                width: radius * 2, height: radius * 2)
+            cg.setShadow(offset: .zero, blur: radius * 0.9, color: theme.accent.cgColor)
+            if filled {
+                UIColor.white.setFill()
+                cg.fillEllipse(in: circle)
+                cg.setShadow(offset: .zero, blur: 0, color: nil)
+                theme.accent.setStroke()
+                cg.setLineWidth(3)
+                cg.strokeEllipse(in: circle.insetBy(dx: radius * 0.34, dy: radius * 0.34))
+            } else {
+                theme.bottom.setFill()
+                cg.fillEllipse(in: circle)
+                UIColor.white.setStroke()
+                cg.setLineWidth(5)
+                cg.strokeEllipse(in: circle.insetBy(dx: 2.5, dy: 2.5))
+            }
+        }
+        return SKTexture(image: image)
+    }
+
+    private static func label(_ text: String, size: CGFloat, color: UIColor = .white,
+                              font: String = "AppleSDGothicNeo-Medium") -> SKLabelNode {
+        let label = SKLabelNode(fontNamed: font)
+        label.text = text
+        label.fontSize = size
+        label.fontColor = color
+        label.zPosition = 10
+        return label
+    }
+}

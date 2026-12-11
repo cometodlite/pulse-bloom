@@ -1,0 +1,126 @@
+import UIKit
+
+struct Note: Decodable {
+    /// tap: 작은 원 / hold: 꼬리 달린 원 / stair: 누르고 있으면 처리되는 계단 탭
+    /// swipe: 스와이프 사쿠라 / flower: 인피니트 플라워
+    /// 투클릭·투홀드는 따로 없고, 같은 시각의 tap 2개·hold 2개다.
+    enum Kind: String, Decodable { case tap, hold, stair, swipe, flower }
+    enum Direction: String, Decodable { case left, right }
+    let t: Double
+    let type: Kind
+    let dur: Double
+    let x: Double
+    let hint: String?
+    /// swipe: 밀어야 하는 방향
+    let dir: Direction?
+    /// flower: 터뜨리는 데 필요한 탭 수. 제한 시간은 `dur`.
+    let count: Int?
+}
+
+/// 이 시각부터 선 개수가 바뀐다 (1~4). 채보에 없으면 처음부터 끝까지 2개.
+struct LineChange: Decodable {
+    let t: Double
+    let count: Int
+}
+
+/// 이 시각부터 노트가 내려오는 속도가 `speed`배가 된다 (변속). 판정 타이밍은 그대로다.
+struct SpeedChange: Decodable {
+    let t: Double
+    let speed: Double
+}
+
+/// 변속을 반영한 "스크롤 거리". 노트 높이 = (distance(노트) - distance(지금)) × 낙하 속도.
+/// 변속이 없으면 거리 = 시간이라 예전과 똑같다.
+struct Scroll {
+    private let times: [Double]
+    private let starts: [Double]
+    private let speeds: [Double]
+
+    init(_ changes: [SpeedChange]) {
+        let sorted = changes.sorted { $0.t < $1.t }
+        times = sorted.map(\.t)
+        speeds = sorted.map { min(max($0.speed, 0), 4) }
+        var starts: [Double] = []
+        for (i, t) in times.enumerated() {
+            starts.append(i == 0 ? t : starts[i - 1] + (t - times[i - 1]) * speeds[i - 1])
+        }
+        self.starts = starts
+    }
+
+    func distance(_ time: Double) -> Double {
+        guard let i = times.lastIndex(where: { $0 <= time }) else { return time }
+        return starts[i] + (time - times[i]) * speeds[i]
+    }
+}
+
+struct Caption: Decodable {
+    let t0: Double
+    let t1: Double
+    let text: String
+}
+
+struct Difficulty: Decodable {
+    let difficulty: String
+    let level: Int
+    let approach: Double
+    let notes: [Note]
+    let captions: [Caption]
+    let lines: [LineChange]?
+    let speeds: [SpeedChange]?
+
+    var name: String { difficulty.uppercased() }
+
+    var color: UIColor {
+        switch difficulty {
+        case "practice": UIColor(hex: 0x5ee0ff)
+        case "normal": UIColor(hex: 0x5effa0)
+        case "chaotic": UIColor(hex: 0xffd166)
+        case "end": UIColor(hex: 0xff5ea8)
+        case "special": UIColor(hex: 0xffb7d5)   // 벚꽃색 — 특수 채보가 나오는 난이도
+        default: UIColor(hex: 0xb07cff)
+        }
+    }
+}
+
+struct Song: Decodable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let bpm: Double
+    let offset: Double
+    let duration: Double
+    /// 곡 선택 화면에서 미리듣기를 시작할 위치(초)
+    let preview: Double
+    let charts: [Difficulty]
+
+    /// `scripts/export-ios.py`가 만든 곡 목록
+    static func loadAll() throws -> [Song] {
+        guard let url = Bundle.main.url(forResource: "songs", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return try JSONDecoder().decode([Song].self, from: Data(contentsOf: url))
+    }
+}
+
+/// 한 판에 필요한 것: 곡 하나와 그 난이도 하나
+struct Chart {
+    let song: Song
+    let level: Difficulty
+
+    var title: String { song.title }
+    var audio: String { song.id }
+    var duration: Double { song.duration }
+    var bpm: Double { song.bpm }
+    var offset: Double { song.offset }
+    var approach: Double { level.approach }
+    var notes: [Note] { level.notes }
+    var captions: [Caption] { level.captions }
+
+    static let defaultLineCount = 2
+
+    /// 주어진 시각의 선 개수
+    func lineCount(at time: Double) -> Int {
+        let count = (level.lines ?? []).last { $0.t <= time }?.count ?? Chart.defaultLineCount
+        return min(max(count, 1), 4)
+    }
+}
