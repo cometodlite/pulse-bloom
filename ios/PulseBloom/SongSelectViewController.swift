@@ -1,14 +1,18 @@
 import AVFoundation
 import UIKit
 
-/// 곡 선택 화면. 커버를 좌우로 넘겨 곡을 고르고, 난이도를 고른 뒤 시작한다.
-final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
+/// 곡 선택 화면. 팩마다 디스크가 하나씩 있다.
+/// 디스크를 꾹 누른 채 돌려 곡을 고르고, 좌우로 넘겨 다음 디스크(팩)로 간다.
+/// 개발자 베타에서는 위아래로 넘겨 모드(레이닝·플로잉)를 바꾼다.
+final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     /// 앱에 들어 있는 모든 곡
     private let allSongs: [Song]
-    /// 지금 보이는 곡 (팩 순서). 튜토리얼·개발자 베타 설정에 따라 바뀐다.
-    private var songs: [Song] = []
-    private var packOf: [String: String] = [:]
-    private var selected = 0
+    /// 지금 보이는 팩과 그 곡들. 튜토리얼·개발자 베타 설정에 따라 바뀐다.
+    private var packs: [(name: String, songs: [Song])] = []
+    private var packIndex = 0
+    /// 팩마다 디스크에서 고른 곡
+    private var songIndex: [String: Int] = [:]
+    private var mode: GameMode = .raining
     /// 곡마다 마지막으로 고른 난이도
     private var chosen: [String: Int] = [:]
     private var preview: PreviewPlayer?
@@ -16,7 +20,9 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
 
     private let background = GradientView()
     private let carousel = UIScrollView()
-    private var covers: [UIView] = []
+    private var discs: [DiscView] = []
+    private let modeLabel = UI.label(size: 12, weight: .heavy, rounded: true)
+    private let modeHint = UI.label(size: 10, weight: .semibold, alpha: 0.45)
     private let packLabel = UI.label(size: 11, weight: .heavy, alpha: 0.55, rounded: true)
     private let titleLabel = UI.label(size: 26, weight: .bold, rounded: true)
     private let detailLabel = UI.label(size: 13, alpha: 0.6)
@@ -25,8 +31,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     private let scoreLabel = UI.label(size: 20, weight: .medium, rounded: true)
     private let recordCaption = UI.label(size: 11, weight: .semibold, alpha: 0.5)
     private let dots = UIPageControl()
-    private let coverSide: CGFloat = 248
-    /// 마지막으로 커버를 배치한 크기. 스크롤 중에 위치를 되돌리지 않기 위해 기억한다.
+    /// 마지막으로 디스크를 배치한 크기. 스크롤 중에 위치를 되돌리지 않기 위해 기억한다.
     private var carouselSize = CGSize.zero
 
     init(songs: [Song]) {
@@ -37,6 +42,14 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override var prefersStatusBarHidden: Bool { true }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
+
+    private var songs: [Song] { packs.isEmpty ? [] : packs[packIndex].songs }
+    private var selected: Int {
+        guard !packs.isEmpty else { return 0 }
+        return min(songIndex[packs[packIndex].name] ?? 0, songs.count - 1)
+    }
+    private var currentSong: Song { songs[selected] }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -66,8 +79,23 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
 
         carousel.isPagingEnabled = true
         carousel.showsHorizontalScrollIndicator = false
+        carousel.showsVerticalScrollIndicator = false
+        carousel.alwaysBounceVertical = false
         carousel.delegate = self
+        mode = Settings.developerBeta ? (GameMode(rawValue: UserDefaults.standard.string(forKey: "gameMode") ?? "") ?? .raining) : .raining
+        if mode == .crowning { mode = .raining }
         loadVisibleSongs()
+
+        // 위아래로 넘겨 모드 바꾸기 (개발자 베타)
+        for direction in [UISwipeGestureRecognizer.Direction.up, .down] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swipeMode(_:)))
+            swipe.direction = direction
+            swipe.delegate = self
+            view.addGestureRecognizer(swipe)
+        }
+        modeHint.text = "위아래로 넘겨 모드 바꾸기"
+        let modeBox = UI.column([modeLabel, modeHint], spacing: 1)
+        modeBox.alignment = .center
 
         levels.spacing = 8
         levels.distribution = .fillEqually
@@ -90,11 +118,12 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         dots.isUserInteractionEnabled = false
 
         let panel = UI.column([packLabel, titleLabel, detailLabel, dots, levels, record, play], spacing: 12)
+        self.modeBox = modeBox
         panel.setCustomSpacing(2, after: packLabel)
         panel.setCustomSpacing(4, after: titleLabel)
         panel.setCustomSpacing(6, after: detailLabel)
 
-        for subview in [background, header, carousel, panel] {
+        for subview in [background, header, carousel, modeBox, panel] {
             view.addSubview(subview)
             subview.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -111,7 +140,9 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
             calibrate.heightAnchor.constraint(equalToConstant: 42),
             settings.widthAnchor.constraint(equalToConstant: 42),
             settings.heightAnchor.constraint(equalToConstant: 42),
-            carousel.topAnchor.constraint(equalTo: header.bottomAnchor),
+            modeBox.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            modeBox.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            carousel.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 30),
             carousel.bottomAnchor.constraint(equalTo: panel.topAnchor, constant: -4),
             carousel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             carousel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -123,38 +154,50 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         refresh(animated: false)
     }
 
-    /// 보이는 곡 목록을 다시 정하고 커버를 새로 깐다. 고르던 곡이 남아 있으면 그대로 둔다.
+    private var modeBox: UIView?
+    /// 디스크를 돌리는 중에는 위아래 넘기기를 모드 전환으로 보지 않는다.
+    private var spinning = false
+
+    /// 보이는 팩을 다시 정하고 디스크를 새로 깐다. 보던 팩이 남아 있으면 그대로 둔다.
     private func loadVisibleSongs() {
-        let current = songs.isEmpty ? nil : songs[selected].id
-        let visible = Pack.visibleSongs(from: allSongs)
-        songs = visible.map(\.song)
-        packOf = Dictionary(uniqueKeysWithValues: visible.map { ($0.song.id, $0.pack) })
-        selected = songs.firstIndex { $0.id == current } ?? 0
-        covers.forEach { $0.removeFromSuperview() }
-        covers = songs.map { song in
-            let image = UIImageView(image: BloomArt.cover(for: song, side: coverSide))
-            image.layer.cornerRadius = coverSide / 2
-            image.clipsToBounds = true
-            let holder = UIView()
-            holder.layer.shadowColor = SongTheme.of(song.id).accent.cgColor
-            holder.layer.shadowOpacity = 0.55
-            holder.layer.shadowRadius = 28
-            holder.layer.shadowOffset = .zero
-            holder.addSubview(image)
-            image.frame = CGRect(x: 0, y: 0, width: coverSide, height: coverSide)
-            carousel.addSubview(holder)
-            return holder
+        let current = packs.isEmpty ? nil : packs[packIndex].name
+        packs = Pack.all.filter { $0.isVisible() }.map { pack in
+            (pack.name, pack.songIDs.compactMap { id in allSongs.first { $0.id == id } })
+        }.filter { !$0.songs.isEmpty }
+        packIndex = packs.firstIndex { $0.name == current } ?? 0
+        discs.forEach { $0.removeFromSuperview() }
+        discs = packs.enumerated().map { index, pack in
+            let disc = DiscView(packName: pack.name, songs: pack.songs, selected: songIndex[pack.name] ?? 0)
+            disc.onSelect = { [weak self] song in
+                guard let self else { return }
+                songIndex[pack.name] = song
+                if index == packIndex { refresh(animated: true) }
+            }
+            disc.onSettle = { [weak self] _ in
+                guard let self, index == packIndex else { return }
+                playPreview()
+            }
+            disc.onSpinningChange = { [weak self] spinning in
+                self?.carousel.isScrollEnabled = !spinning
+                self?.spinning = spinning
+            }
+            carousel.addSubview(disc)
+            return disc
         }
-        dots.numberOfPages = songs.count
-        carouselSize = .zero      // 다음 레이아웃에서 커버 위치를 다시 잡는다
+        dots.numberOfPages = packs.count
+        dots.isHidden = packs.count < 2
+        // 베타가 꺼지면 플로잉도 끈다.
+        if !Settings.developerBeta { mode = .raining }
+        carouselSize = .zero      // 다음 레이아웃에서 디스크 위치를 다시 잡는다
         view.setNeedsLayout()
     }
 
     /// 설정에서 튜토리얼·베타 곡을 켜고 끄면, 또는 튜토리얼을 다 끝내고 돌아오면 부른다.
     private func reloadSongs() {
-        let before = songs.map(\.id)
+        let before = packs.flatMap { $0.songs.map(\.id) }
+        let modeBefore = mode
         loadVisibleSongs()
-        guard songs.map(\.id) != before else { return }
+        guard packs.flatMap({ $0.songs.map(\.id) }) != before || mode != modeBefore else { return }
         refresh(animated: false)
         if presentedViewController == nil || presentedViewController is SettingsViewController {
             stopPreview()
@@ -168,16 +211,25 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         carouselSize = carousel.bounds.size
         let width = carousel.bounds.width
         let height = carousel.bounds.height
-        let side = min(coverSide, height - 40)
-        for (index, cover) in covers.enumerated() {
-            cover.transform = .identity
-            cover.frame = CGRect(x: CGFloat(index) * width + (width - coverSide) / 2,
-                                 y: (height - coverSide) / 2, width: coverSide, height: coverSide)
-            let scale = side / coverSide
-            cover.transform = CGAffineTransform(scaleX: scale, y: scale)
+        for (index, disc) in discs.enumerated() {
+            disc.transform = .identity
+            disc.frame = CGRect(x: CGFloat(index) * width, y: 0, width: width, height: height)
         }
-        carousel.contentSize = CGSize(width: width * CGFloat(songs.count), height: height)
-        carousel.contentOffset.x = CGFloat(selected) * width
+        carousel.contentSize = CGSize(width: width * CGFloat(packs.count), height: height)
+        carousel.contentOffset = CGPoint(x: CGFloat(packIndex) * width, y: 0)
+        fadeDiscs()
+    }
+
+    /// 넘기는 중인 디스크는 작고 흐리게
+    private func fadeDiscs() {
+        let width = carousel.bounds.width
+        guard width > 0 else { return }
+        for (index, disc) in discs.enumerated() {
+            let distance = min(abs(carousel.contentOffset.x - CGFloat(index) * width) / width, 1)
+            let scale = 1 - 0.18 * distance
+            disc.transform = CGAffineTransform(scaleX: scale, y: scale)
+            disc.alpha = 1 - 0.6 * distance
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -194,7 +246,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
             openedFromLaunchArguments = true
             // 숨겨진 곡(베타·튜토리얼)도 실행 인자로는 바로 연다.
             let id = UserDefaults.standard.string(forKey: "song")
-            let song = allSongs.first { $0.id == id } ?? songs[selected]
+            let song = allSongs.first { $0.id == id } ?? currentSong
             let name = UserDefaults.standard.string(forKey: "difficulty")
             let level = song.charts.first { $0.difficulty == name } ?? song.charts[0]
             present(GameViewController.make(song: song, level: level, calibrating: false), animated: true)
@@ -204,11 +256,13 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if scrollView.contentOffset.y != 0 { scrollView.contentOffset.y = 0 }
+        fadeDiscs()
         guard scrollView.isDragging || scrollView.isDecelerating, scrollView.bounds.width > 0 else { return }
         let page = Int((scrollView.contentOffset.x / scrollView.bounds.width).rounded())
-        let index = min(max(page, 0), songs.count - 1)
-        if index != selected {
-            selected = index
+        let index = min(max(page, 0), packs.count - 1)
+        if index != packIndex {
+            packIndex = index
             UISelectionFeedbackGenerator().selectionChanged()
             refresh(animated: true)
         }
@@ -222,7 +276,8 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     }
 
     private func playPreview() {
-        let song = songs[selected]
+        guard !packs.isEmpty else { return }
+        let song = currentSong
         guard let url = Bundle.main.url(forResource: song.id, withExtension: "mp3") else { return }
         if preview?.url == url, preview?.isPlaying == true { return }
         stopPreview()
@@ -245,20 +300,24 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     }
 
     private var levelIndex: Int {
-        let song = songs[selected]
+        let song = currentSong
         return min(chosen[song.id] ?? 0, song.charts.count - 1)
     }
 
     private func refresh(animated: Bool) {
-        let song = songs[selected]
+        guard !packs.isEmpty else { return }
+        let song = currentSong
         background.apply(SongTheme.of(song.id), animated: animated)
-        packLabel.text = packOf[song.id].map { "PACK · \($0)" } ?? ""
+        packLabel.text = "PACK · \(packs[packIndex].name)"
+        modeBox?.isHidden = !Settings.developerBeta
+        modeLabel.text = "▲  \(mode.title)  ▼"
+        modeLabel.textColor = mode == .flowing ? UIColor(hex: 0x7fe7ff) : .white
         packLabel.textColor = SongTheme.of(song.id).accent
         titleLabel.text = song.title
         let length = String(format: "%d:%02d", Int(song.duration) / 60, Int(song.duration) % 60)
         detailLabel.text = [song.subtitle, "\(Int(song.bpm.rounded())) BPM", length]
             .filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        dots.currentPage = selected
+        dots.currentPage = packIndex
 
         levels.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (index, level) in song.charts.enumerated() {
@@ -266,7 +325,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         }
 
         let level = song.charts[levelIndex]
-        let best = Records().best(song: song.id, difficulty: level.difficulty)
+        let best = Records().best(song: song.id, difficulty: mode.recordKey(level.difficulty))
         gradeLabel.text = best?.grade ?? "–"
         gradeLabel.textColor = best == nil ? UIColor.white.withAlphaComponent(0.35)
                                            : SongTheme.of(song.id).accent
@@ -296,7 +355,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         }
         return UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
-            chosen[songs[selected].id] = index
+            chosen[currentSong.id] = index
             UISelectionFeedbackGenerator().selectionChanged()
             refresh(animated: false)
         })
@@ -304,8 +363,41 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
 
     private func openGame(calibrating: Bool) {
         stopPreview()
-        let song = songs[selected]
-        present(GameViewController.make(song: song, level: song.charts[levelIndex], calibrating: calibrating),
+        let song = currentSong
+        present(GameViewController.make(song: song, level: song.charts[levelIndex], calibrating: calibrating,
+                                        mode: mode),
                 animated: true)
+    }
+
+    // MARK: - 모드 (개발자 베타)
+
+    @objc private func swipeMode(_ swipe: UISwipeGestureRecognizer) {
+        guard Settings.developerBeta, presentedViewController == nil, !spinning else { return }
+        let modes: [GameMode] = [.raining, .flowing]
+        let index = modes.firstIndex(of: mode) ?? 0
+        let step = swipe.direction == .up ? 1 : -1
+        mode = modes[(index + step + modes.count) % modes.count]
+        UserDefaults.standard.set(mode.rawValue, forKey: "gameMode")
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        // 넘긴 방향으로 글자가 빠져나가고 새 모드가 들어온다.
+        let offset: CGFloat = swipe.direction == .up ? -14 : 14
+        UIView.animate(withDuration: 0.12, animations: {
+            self.modeLabel.transform = CGAffineTransform(translationX: 0, y: offset)
+            self.modeLabel.alpha = 0
+        }, completion: { _ in
+            self.refresh(animated: true)
+            self.modeLabel.transform = CGAffineTransform(translationX: 0, y: -offset)
+            UIView.animate(withDuration: 0.18) {
+                self.modeLabel.transform = .identity
+                self.modeLabel.alpha = 1
+            }
+        })
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        !spinning && carousel.isScrollEnabled
     }
 }

@@ -4,7 +4,8 @@ struct Note: Decodable {
     /// tap: 작은 원 / hold: 꼬리 달린 원 / stair: 누르고 있으면 처리되는 계단 탭
     /// swipe: 스와이프 사쿠라 / flower: 인피니트 플라워
     /// 투클릭·투홀드는 따로 없고, 같은 시각의 tap 2개·hold 2개다.
-    enum Kind: String, Decodable { case tap, hold, stair, swipe, flower }
+    /// flow: 플로잉 모드 전용. 그 자리에 손가락이 닿아 있거나 지나가면 처리된다 (계단·스와이프 대신).
+    enum Kind: String, Decodable { case tap, hold, stair, swipe, flower, flow }
     enum Direction: String, Decodable { case left, right }
     let t: Double
     let type: Kind

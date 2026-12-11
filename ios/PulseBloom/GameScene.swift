@@ -48,6 +48,8 @@ final class GameScene: SKScene {
     private struct Finger {
         /// 스와이프 거리를 재기 시작한 위치
         var origin: CGPoint
+        /// 지금 손가락 위치 (플로잉의 흐름 노트 판정에 쓴다)
+        var at: CGPoint
         var holding = false
         var swiped = false
     }
@@ -61,6 +63,8 @@ final class GameScene: SKScene {
     var onExit: () -> Void = {}
     private let chart: Chart
     private let safeTop: CGFloat
+    /// 가로 화면에서 노치·둥근 모서리를 피할 좌우 여백
+    private let safeSides: (left: CGFloat, right: CGFloat)
     private var player: SongPlayer?
     private var phase = Phase.idle
     private var notes: [LiveNote] = []
@@ -92,8 +96,7 @@ final class GameScene: SKScene {
     private let startsInCalibration: Bool
     private var overlay: Overlay?
     private let theme: SongTheme
-    /// 크라우닝 모드는 다듬을 때까지 숨겨 둔다. `-crowning` 실행 인자로만 켤 수 있다.
-    private let mode: GameMode = ProcessInfo.processInfo.arguments.contains("-crowning") ? .crowning : .raining
+    private let mode: GameMode
     private let judgeLine = SKSpriteNode()
     private let scanLine = SKSpriteNode()
     /// 자동 플레이 (설정 또는 `-autoplay` 실행 인자): 모든 노트를 정확히 친다. 기록은 저장하지 않는다.
@@ -126,16 +129,20 @@ final class GameScene: SKScene {
     private var tapTexture = SKTexture()
     private var holdTexture = SKTexture()
 
-    private var lineY: CGFloat { size.height * 0.18 }
+    private var lineY: CGFloat { size.height * (mode == .flowing ? 0.2 : 0.18) }
+    /// 플로잉 노트(건반)의 너비
+    private var keyWidth: CGFloat { radius * 3.6 }
     /// 노트 반지름. 설정의 채보 크기(작게/평균/크게)를 곱한다.
     private let noteScale = Settings.noteSize.scale
     private var radius: CGFloat { max(22, min(size.width, size.height) * 0.062) * noteScale }
 
-    init(size: CGSize, safeTop: CGFloat, chart: Chart, startsInCalibration: Bool) {
+    init(size: CGSize, safeArea: UIEdgeInsets, chart: Chart, mode: GameMode, startsInCalibration: Bool) {
         self.chart = chart
+        self.mode = mode
         self.startsInCalibration = startsInCalibration
         self.theme = SongTheme.of(chart.song.id)
-        self.safeTop = safeTop
+        self.safeTop = safeArea.top
+        self.safeSides = (safeArea.left, safeArea.right)
         self.keeper = ScoreKeeper(notes: chart.notes)
         super.init(size: size)
         backgroundColor = theme.bottom
@@ -217,13 +224,22 @@ final class GameScene: SKScene {
 
         // 점수는 오른쪽 위, 일시정지는 왼쪽 위, 콤보는 가운데
         let top = size.height - safeTop
+        let left = 22 + safeSides.left, right = size.width - 22 - safeSides.right
         scoreLabel.horizontalAlignmentMode = .right
-        scoreLabel.position = CGPoint(x: size.width - 22, y: top - 36)
+        scoreLabel.position = CGPoint(x: right, y: top - 36)
         accuracyLabel.horizontalAlignmentMode = .right
-        accuracyLabel.position = CGPoint(x: size.width - 22, y: top - 56)
-        comboLabel.position = CGPoint(x: size.width / 2, y: top - 136)
-        comboCaption.position = CGPoint(x: size.width / 2, y: top - 156)
-        judgeLabel.position = CGPoint(x: size.width / 2, y: lineY + 120)
+        accuracyLabel.position = CGPoint(x: right, y: top - 56)
+        // 가로 화면은 높이가 낮아서 콤보를 위쪽에 작게 둔다.
+        let comboY = mode == .flowing ? top - 70 : top - 136
+        comboLabel.position = CGPoint(x: size.width / 2, y: comboY)
+        comboCaption.position = CGPoint(x: size.width / 2, y: comboY - 20)
+        if mode == .flowing {
+            // 노트가 콤보 숫자 위로 지나가므로 흐리게 둔다.
+            comboLabel.fontSize = 44
+            comboLabel.alpha = 0.45
+            comboCaption.alpha = 0.45
+        }
+        judgeLabel.position = CGPoint(x: size.width / 2, y: lineY + (mode == .flowing ? 90 : 120))
         progressBar.color = theme.accent
         progressBar.anchorPoint = CGPoint(x: 0, y: 0.5)
         progressBar.position = CGPoint(x: 0, y: 2)
@@ -233,15 +249,16 @@ final class GameScene: SKScene {
 
         let songName = GameScene.label(chart.title, size: 12, color: UIColor.white.withAlphaComponent(0.55))
         songName.horizontalAlignmentMode = .left
-        songName.position = CGPoint(x: 22, y: 34)
-        let levelName = GameScene.label("\(chart.level.name) \(chart.level.level)" + (autoplay ? " · AUTO" : ""), size: 12,
+        songName.position = CGPoint(x: left, y: mode == .flowing ? 18 : 34)
+        let levelName = GameScene.label("\(chart.level.name) \(chart.level.level)"
+                                        + (mode == .flowing ? " · FLOWING" : "") + (autoplay ? " · AUTO" : ""), size: 12,
                                         color: chart.level.color, font: "AvenirNext-Bold")
         levelName.horizontalAlignmentMode = .right
-        levelName.position = CGPoint(x: size.width - 22, y: 34)
+        levelName.position = CGPoint(x: right, y: mode == .flowing ? 18 : 34)
 
         pauseButton.fillColor = UIColor.white.withAlphaComponent(0.12)
         pauseButton.strokeColor = .clear
-        pauseButton.position = CGPoint(x: 42, y: top - 38)
+        pauseButton.position = CGPoint(x: left + 20, y: top - 38)
         pauseButton.zPosition = 10
         for dx in [-4.0, 4.0] {
             let bar = SKShapeNode(rectOf: CGSize(width: 4, height: 15), cornerRadius: 2)
@@ -291,7 +308,12 @@ final class GameScene: SKScene {
         notes = chart.notes.enumerated().map {
             // 크라우닝 모드는 네 개씩 같은 색으로 묶어 1~4 번호를 붙인다.
             let color = mode == .raining ? theme.accent : GameScene.colors[($0 / 4) % GameScene.colors.count]
-            let kind = mode == .crowning && $1.type != .hold ? .tap : $1.type
+            let kind: Note.Kind = switch mode {
+            case .crowning: $1.type == .hold ? .hold : .tap
+            // 플로잉: 계단·스와이프는 손가락이 그 자리를 지나가면 되는 흐름 노트가 된다.
+            case .flowing: $1.type == .stair || $1.type == .swipe ? .flow : $1.type
+            case .raining: $1.type
+            }
             return LiveNote(note: $1, kind: kind, color: color, number: $0 % 4 + 1)
         }
         head = 0
@@ -342,7 +364,7 @@ final class GameScene: SKScene {
         playLayer.isPaused = false
         playLayer.alpha = 1
         pauseButton.isHidden = false
-        rings.forEach { $0.isHidden = mode == .crowning }
+        rings.forEach { $0.isHidden = mode != .raining }
         judgeLine.isHidden = mode == .crowning
         scanLine.isHidden = mode != .crowning
         UIApplication.shared.isIdleTimerDisabled = true
@@ -367,7 +389,7 @@ final class GameScene: SKScene {
         pauseButton.isHidden = true
         playLayer.isPaused = true
         captionLabel.text = ""
-        present(PauseOverlay(chart: chart,
+        present(PauseOverlay(chart: chart, wide: mode == .flowing,
                              resume: { [unowned self] in resumeGame() },
                              restart: { [unowned self] in startGame() },
                              calibrate: { [unowned self] in openCalibration() },
@@ -400,7 +422,7 @@ final class GameScene: SKScene {
     private func saveRecord() {
         guard !autoplay else { return }
         let previous = Records().submit(keeper.record, song: chart.song.id,
-                                        difficulty: chart.level.difficulty)
+                                        difficulty: mode.recordKey(chart.level.difficulty))
         if let previous, keeper.finalScore <= previous.score {
             recordMessage = "최고 기록 \(previous.score.formatted()) (\(previous.grade))"
         } else if let previous {
@@ -427,6 +449,7 @@ final class GameScene: SKScene {
         phase = .result
         present(ResultOverlay(chart: chart, keeper: keeper,
                               notices: [recordMessage, tutorialMessage, autoCalibrationMessage].compactMap { $0 },
+                              wide: mode == .flowing,
                               retry: { [unowned self] in startGame() },
                               calibrate: { [unowned self] in openCalibration() },
                               quit: { [unowned self] in quitGame() }))
@@ -669,6 +692,10 @@ final class GameScene: SKScene {
                     && fingers.values.contains(where: { !$0.holding }):
                     // 계단 탭은 누르고만 있으면 처리된다.
                     hit(live, error: 0, touch: nil)
+                case .flow where judgeNow >= note.t - 0.06 && judgeNow <= note.t + Judgement.missWindow
+                    && fingers.values.contains(where: { abs($0.at.x - x(note)) <= keyTolerance }):
+                    // 흐름 노트는 그 자리에 손가락이 있으면 처리된다.
+                    hit(live, error: 0, touch: nil)
                 default:
                     if judgeNow > note.t + Judgement.missWindow {
                         judge(.miss, live)
@@ -707,8 +734,19 @@ final class GameScene: SKScene {
     // MARK: - 노트
 
     private func x(_ note: Note) -> CGFloat {
-        min(max(CGFloat(note.x) * size.width, radius), size.width - radius)
+        if mode == .flowing {
+            // 건반이 화면 밖이나 노치에 걸리지 않게 좌우 여백 안에 편다.
+            let left = safeSides.left + keyWidth * 0.6
+            let right = size.width - safeSides.right - keyWidth * 0.6
+            // 기존 채보는 x를 0.12~0.88 안에서 쓰므로, 그 범위를 화면 너비 전체로 편다.
+            let spread = (note.x - 0.12) / 0.76
+            return left + (right - left) * CGFloat(min(max(spread, 0), 1))
+        }
+        return min(max(CGFloat(note.x) * size.width, radius), size.width - radius)
     }
+
+    /// 플로잉: 손가락이 노트 가운데에서 이만큼 안쪽이면 그 노트를 친 것으로 본다.
+    private var keyTolerance: CGFloat { keyWidth / 2 + radius * 0.8 }
 
     private var fallSpeed: CGFloat { (size.height - lineY) / CGFloat(chart.approach) }
     private lazy var scroll = Scroll(chart.level.speeds ?? [])
@@ -729,7 +767,7 @@ final class GameScene: SKScene {
     /// 노트를 쳐야 하는 화면 위치
     private func hitPoint(_ note: Note) -> CGPoint {
         switch mode {
-        case .raining:
+        case .raining, .flowing:
             return CGPoint(x: x(note), y: lineY)
         case .crowning:
             let margin = radius * 1.8
@@ -757,6 +795,18 @@ final class GameScene: SKScene {
             live.bar = bar
         }
         switch live.kind {
+        case .tap where mode == .flowing, .hold where mode == .flowing:
+            // 플로잉: 납작한 건반. 탭은 꽉 찬 건반, 홀드는 테두리 건반.
+            let key = SKSpriteNode(texture: live.kind == .hold ? keyHoldTexture : keyTexture)
+            key.color = live.partner == nil ? .white : NoteArt.pairGold
+            key.colorBlendFactor = live.partner == nil ? 0 : 0.6
+            node.addChild(key)
+        case .flow:
+            // 흐름 노트: 가는 물줄기 같은 건반. 손가락을 대고 있거나 쓸고 지나가면 된다.
+            let key = SKSpriteNode(texture: keyFlowTexture)
+            key.color = theme.accent
+            key.colorBlendFactor = 1
+            node.addChild(key)
         case .tap, .hold:
             // 탭은 빛나는 흰 원, 홀드는 속이 빈 원
             let head = SKSpriteNode(texture: live.kind == .hold ? holdTexture : tapTexture)
@@ -808,7 +858,7 @@ final class GameScene: SKScene {
 
     /// 같은 시각의 탭끼리·홀드끼리 짝짓고, 이어지는 계단 탭을 연결한다.
     private func linkNotes() {
-        guard mode == .raining else { return }
+        guard mode != .crowning else { return }
         for (index, live) in notes.enumerated() {
             let later = notes[(index + 1)...]
             if live.kind == .tap || live.kind == .hold, live.partner == nil,
@@ -925,6 +975,8 @@ final class GameScene: SKScene {
     }
 
     private func updateTrack(now: Double) {
+        // 플로잉은 선 없이 판정선 하나만 쓴다.
+        if mode == .flowing { return }
         if mode == .crowning {
             scanLine.position.y = scanY(now)
             // 다음에 칠 순서대로 원들을 잇는다.
@@ -1010,7 +1062,7 @@ final class GameScene: SKScene {
                                 y: stays ? lineY : lineY + gap(now, live.note.t))
         if let bar = live.bar {
             let end = live.note.t + live.note.dur
-            let width = radius * 0.9
+            let width = mode == .flowing ? keyWidth * 0.55 : radius * 0.9
             bar.size = CGSize(width: width, height: max(width, held ? max(0, gap(now, end)) : gap(live.note.t, end)))
         }
     }
@@ -1116,6 +1168,12 @@ final class GameScene: SKScene {
         diamond.colorBlendFactor = 1
         diamond.position = point
         diamond.zRotation = mode == .raining ? .pi / 4 : 0
+        if mode == .flowing {
+            // 플로잉: 판정선에서 물결처럼 납작하게 퍼진다.
+            diamond.run(.sequence([.group([.scaleX(to: 2.6, y: 1.6, duration: 0.45),
+                                           .fadeOut(withDuration: 0.45)]), .removeFromParent()]))
+            return
+        }
         playLayer.addChild(diamond)
         let grow = SKAction.scale(to: 2.2, duration: 0.35)
         grow.timingMode = .easeOut
@@ -1136,9 +1194,11 @@ final class GameScene: SKScene {
     /// 판정 테두리: 레이닝은 (45도 돌린) 정사각형, 크라우닝은 원
     private lazy var burstTexture: SKTexture = {
         let side = mode == .raining ? radius * 2 : radius * 2.5
-        let size = CGSize(width: side + 4, height: side + 4)
+        let width = mode == .flowing ? keyWidth : side
+        let height = mode == .flowing ? radius * 1.1 : side
+        let size = CGSize(width: width + 4, height: height + 4)
         let image = UIGraphicsImageRenderer(size: size).image { _ in
-            let rect = CGRect(x: 2, y: 2, width: side, height: side)
+            let rect = CGRect(x: 2, y: 2, width: width, height: height)
             let path = mode == .raining ? UIBezierPath(rect: rect) : UIBezierPath(ovalIn: rect)
             path.lineWidth = 3
             UIColor.white.setStroke()
@@ -1146,6 +1206,33 @@ final class GameScene: SKScene {
         }
         return SKTexture(image: image)
     }()
+
+    /// 플로잉 건반: 둥근 납작한 막대. filled면 속이 찬 탭, 아니면 테두리만 있는 홀드.
+    private func keyImage(height: CGFloat, filled: Bool, glow: Bool) -> SKTexture {
+        let pad: CGFloat = glow ? 10 : 2
+        let rect = CGRect(x: pad, y: pad, width: keyWidth, height: height)
+        let size = CGSize(width: keyWidth + pad * 2, height: height + pad * 2)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: height / 2)
+            if glow {
+                context.cgContext.setShadow(offset: .zero, blur: 8, color: UIColor.white.withAlphaComponent(0.8).cgColor)
+            }
+            UIColor.white.setFill()
+            UIColor.white.setStroke()
+            if filled {
+                path.fill()
+            } else {
+                UIColor.white.withAlphaComponent(0.18).setFill()
+                path.fill()
+                path.lineWidth = 3
+                path.stroke()
+            }
+        }
+        return SKTexture(image: image)
+    }
+    private lazy var keyTexture = keyImage(height: radius * 0.75, filled: true, glow: true)
+    private lazy var keyHoldTexture = keyImage(height: radius * 0.75, filled: false, glow: true)
+    private lazy var keyFlowTexture = keyImage(height: radius * 0.35, filled: true, glow: false)
 
     /// 꽃잎은 같은 텍스처를 돌려 써서, 노트가 빽빽한 채보에서도 가볍게 그린다.
     private static let petalTexture: SKTexture = {
@@ -1238,7 +1325,7 @@ final class GameScene: SKScene {
     // 아래 세 함수는 실제 손가락과 오토플레이가 함께 쓴다.
 
     private func touchDown(_ id: AnyHashable, at location: CGPoint, time: Double) {
-        fingers[id] = Finger(origin: location)
+        fingers[id] = Finger(origin: location, at: location)
         // 인피니트 플라워가 판정선에 있으면 모든 탭이 꽃으로 간다.
         if let flower = onScreen.first(where: {
             $0.state == .visible && $0.kind == .flower
@@ -1256,10 +1343,12 @@ final class GameScene: SKScene {
                 case .tap, .hold: true
                 // 일찍 누른 손가락은 그대로 두면 제때 처리되므로 여기서 판정하지 않는다.
                 case .stair: time >= $0.note.t - 0.08
-                case .swipe, .flower: false
+                case .swipe, .flower, .flow: false
                 }
             }
             .filter {
+                // 플로잉: 손가락이 그 건반의 가로 위치에 있어야 한다.
+                if mode == .flowing { return abs(location.x - x($0.note)) <= keyTolerance }
                 guard mode == .crowning else { return true }
                 let point = hitPoint($0.note)
                 return hypot(location.x - point.x, location.y - point.y) <= radius * 2.2
@@ -1276,6 +1365,7 @@ final class GameScene: SKScene {
     }
 
     private func touchMove(_ id: AnyHashable, to location: CGPoint, time: Double) {
+        fingers[id]?.at = location
         guard var finger = fingers[id], !finger.holding, !finger.swiped else { return }
         let dx = location.x - finger.origin.x
         guard abs(dx) >= 36, abs(dx) > abs(location.y - finger.origin.y) else { return }
@@ -1328,9 +1418,11 @@ final class GameScene: SKScene {
             }
         case .swipe:
             let step: CGFloat = note.dir == .left ? -60 : 60
-            fingers[id] = Finger(origin: point)
+            fingers[id] = Finger(origin: point, at: point)
             touchMove(id, to: CGPoint(x: point.x + step, y: point.y), time: note.t)
             fingers[id] = nil
+        case .flow:
+            hit(live, error: 0, touch: nil)
         case .flower:
             let interval = note.dur / Double((note.count ?? 1) + 2)
             if now - autoFlowerTap >= interval {

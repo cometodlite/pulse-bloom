@@ -4,7 +4,11 @@ import UIKit
 class Overlay: UIView {
     let content = UIStackView()
 
-    init() {
+    /// 가로 화면(플로잉)이면 노치를 피하고 너비를 제한한다.
+    let wide: Bool
+
+    init(wide: Bool = false) {
+        self.wide = wide
         super.init(frame: .zero)
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         content.axis = .vertical
@@ -19,9 +23,21 @@ class Overlay: UIView {
             blur.leadingAnchor.constraint(equalTo: leadingAnchor),
             blur.trailingAnchor.constraint(equalTo: trailingAnchor),
             content.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.centerYAnchor),
-            content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 36),
-            content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -36),
         ])
+        if wide {
+            let fill = content.widthAnchor.constraint(equalTo: safeAreaLayoutGuide.widthAnchor, constant: -48)
+            fill.priority = .defaultHigh
+            NSLayoutConstraint.activate([
+                content.centerXAnchor.constraint(equalTo: safeAreaLayoutGuide.centerXAnchor),
+                content.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
+                fill,
+            ])
+        } else {
+            NSLayoutConstraint.activate([
+                content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 36),
+                content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -36),
+            ])
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -36,14 +52,14 @@ class Overlay: UIView {
 }
 
 final class PauseOverlay: Overlay {
-    init(chart: Chart, resume: @escaping () -> Void, restart: @escaping () -> Void,
+    init(chart: Chart, wide: Bool = false, resume: @escaping () -> Void, restart: @escaping () -> Void,
          calibrate: @escaping () -> Void, quit: @escaping () -> Void) {
-        super.init()
+        super.init(wide: wide)
         let title = UI.label("일시정지", size: 34, weight: .bold, rounded: true)
         let song = UI.label("\(chart.title) · \(chart.level.name)", size: 15, alpha: 0.6)
         content.addArrangedSubview(title)
         content.addArrangedSubview(song)
-        content.setCustomSpacing(36, after: song)
+        content.setCustomSpacing(wide ? 20 : 36, after: song)
         content.addArrangedSubview(UI.button("계속하기", symbol: "play.fill", style: .primary, action: resume))
         content.addArrangedSubview(UI.row([
             UI.button("다시", symbol: "arrow.counterclockwise", style: .secondary, action: restart),
@@ -57,18 +73,24 @@ final class PauseOverlay: Overlay {
 }
 
 final class ResultOverlay: Overlay {
-    init(chart: Chart, keeper: ScoreKeeper, notices: [String],
+    init(chart: Chart, keeper: ScoreKeeper, notices: [String], wide: Bool = false,
          retry: @escaping () -> Void, calibrate: @escaping () -> Void, quit: @escaping () -> Void) {
-        super.init()
+        super.init(wide: wide)
         let theme = SongTheme.of(chart.song.id)
+        // 세로 화면은 한 줄로, 가로 화면은 왼쪽(점수)·오른쪽(통계·버튼) 두 칸으로 놓는다.
+        let content = UIStackView()
+        content.axis = .vertical
         content.spacing = 8
+        let actions = UIStackView()
+        actions.axis = .vertical
+        actions.spacing = 8
 
         let song = UI.label(chart.title, size: 19, weight: .semibold)
         let level = UI.label("\(chart.level.name) · Lv.\(chart.level.level)", size: 13, weight: .bold,
                              color: chart.level.color)
-        let grade = UI.label(keeper.grade, size: 104, weight: .heavy, color: theme.accent, rounded: true)
+        let grade = UI.label(keeper.grade, size: wide ? 80 : 104, weight: .heavy, color: theme.accent, rounded: true)
         let badge = keeper.isAllPerfect ? "ALL PERFECT" : keeper.isFullCombo ? "FULL COMBO" : ""
-        let score = UI.label(keeper.finalScore.formatted(), size: 46, weight: .light, rounded: true)
+        let score = UI.label(keeper.finalScore.formatted(), size: wide ? 38 : 46, weight: .light, rounded: true)
         [song, level, grade].forEach(content.addArrangedSubview)
         if !badge.isEmpty {
             content.addArrangedSubview(UI.label(badge, size: 14, weight: .heavy, rounded: true))
@@ -86,16 +108,25 @@ final class ResultOverlay: Overlay {
         ], spacing: 8)
         let detail = UI.label(String(format: "정확도 %.2f%%  ·  최대 콤보 %d", keeper.accuracy, keeper.maxCombo),
                               size: 13, alpha: 0.6)
-        content.setCustomSpacing(18, after: content.arrangedSubviews.last ?? score)
-        content.addArrangedSubview(stats)
-        content.addArrangedSubview(detail)
-        content.setCustomSpacing(24, after: detail)
-        content.addArrangedSubview(UI.button("다시 하기", symbol: "arrow.counterclockwise",
+        actions.addArrangedSubview(stats)
+        actions.addArrangedSubview(detail)
+        actions.setCustomSpacing(wide ? 16 : 24, after: detail)
+        actions.addArrangedSubview(UI.button("다시 하기", symbol: "arrow.counterclockwise",
                                              style: .primary, action: retry))
-        content.addArrangedSubview(UI.button("곡 선택", symbol: "square.grid.2x2",
+        actions.addArrangedSubview(UI.button("곡 선택", symbol: "square.grid.2x2",
                                              style: .secondary, action: quit))
-        content.addArrangedSubview(UI.button("입력 보정 \(InputOffset.text)", symbol: "metronome",
+        actions.addArrangedSubview(UI.button("입력 보정 \(InputOffset.text)", symbol: "metronome",
                                              style: .plain, action: calibrate))
+        if wide {
+            self.content.axis = .horizontal
+            self.content.spacing = 32
+            self.content.alignment = .center
+            self.content.distribution = .fillEqually
+        } else {
+            self.content.spacing = 18
+        }
+        self.content.addArrangedSubview(content)
+        self.content.addArrangedSubview(actions)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
