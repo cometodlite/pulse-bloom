@@ -125,7 +125,7 @@
       "charts": {
         "chaotic": {
           "file": "want-you_chaotic.json",
-          "noteCount": 559,
+          "noteCount": 502,
           "meta": {
             "level": 7,
             "approach": 0.92,
@@ -245,7 +245,7 @@
         },
         "end": {
           "file": "want-you_end.json",
-          "noteCount": 908,
+          "noteCount": 729,
           "meta": {
             "level": 9,
             "approach": 0.86,
@@ -369,10 +369,10 @@
         },
         "torment": {
           "file": "want-you_torment.json",
-          "noteCount": 1613,
+          "noteCount": 962,
           "meta": {
             "level": 11,
-            "approach": 0.8,
+            "approach": 0.82,
             "lines": [
               {
                 "t": 0.0,
@@ -519,7 +519,7 @@
       "charts": {
         "chaotic": {
           "file": "cut-your-string_chaotic.json",
-          "noteCount": 477,
+          "noteCount": 431,
           "meta": {
             "level": 6,
             "approach": 0.92,
@@ -615,7 +615,7 @@
         },
         "end": {
           "file": "cut-your-string_end.json",
-          "noteCount": 831,
+          "noteCount": 653,
           "meta": {
             "level": 9,
             "approach": 0.86,
@@ -711,7 +711,7 @@
         },
         "torment": {
           "file": "cut-your-string_torment.json",
-          "noteCount": 1534,
+          "noteCount": 893,
           "meta": {
             "level": 12,
             "approach": 0.8,
