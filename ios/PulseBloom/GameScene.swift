@@ -126,6 +126,11 @@ final class GameScene: SKScene {
     private let calibrationStatus = GameScene.label("", size: 17)
     /// 판정선 아래에서 박자에 맞춰 밝아지는 빛
     private let beatGlow = SKSpriteNode()
+    /// RORRE 음원 변조 타임라인 및 글리치 연출 노드
+    private lazy var audioTimeline = chart.audioTimeline
+    private var lastAudioMarker = -1
+    private let glitchLabel = GameScene.label("", size: 15, color: UIColor(hex: 0xff3864), font: "AvenirNext-Heavy")
+    private let glitchFlash = SKSpriteNode(color: UIColor(hex: 0xff3864), size: .zero)
     private var tapTexture = SKTexture()
     private var holdTexture = SKTexture()
 
@@ -156,7 +161,9 @@ final class GameScene: SKScene {
         NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged(_:)),
                                                name: AVAudioSession.routeChangeNotification, object: nil)
         do {
-            player = try SongPlayer(resource: chart.audio)
+            player = try SongPlayer(resource: chart.audio, timeline: audioTimeline,
+                                    duration: chart.duration,
+                                    cacheName: "\(chart.song.id)-\(chart.level.difficulty)")
         } catch {
             showMenu([("오디오를 불러올 수 없습니다", 18, .white)],
                      buttons: [("곡 선택", { [unowned self] in onExit() })])
@@ -240,6 +247,13 @@ final class GameScene: SKScene {
             comboCaption.alpha = 0.45
         }
         judgeLabel.position = CGPoint(x: size.width / 2, y: lineY + (mode == .flowing ? 90 : 120))
+        glitchLabel.position = CGPoint(x: size.width / 2, y: judgeLabel.position.y + (mode == .flowing ? 30 : 38))
+        glitchLabel.zPosition = 12
+        glitchLabel.alpha = 0
+        glitchFlash.size = size
+        glitchFlash.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        glitchFlash.zPosition = 9
+        glitchFlash.alpha = 0
         progressBar.color = theme.accent
         progressBar.anchorPoint = CGPoint(x: 0, y: 0.5)
         progressBar.position = CGPoint(x: 0, y: 2)
@@ -250,7 +264,7 @@ final class GameScene: SKScene {
         let songName = GameScene.label(chart.title, size: 12, color: UIColor.white.withAlphaComponent(0.55))
         songName.horizontalAlignmentMode = .left
         songName.position = CGPoint(x: left, y: mode == .flowing ? 18 : 34)
-        let levelName = GameScene.label("\(chart.level.name) \(chart.level.level)"
+        let levelName = GameScene.label("\(chart.level.name) \(chart.level.levelText)"
                                         + (mode == .flowing ? " · FLOWING" : "") + (autoplay ? " · AUTO" : ""), size: 12,
                                         color: chart.level.color, font: "AvenirNext-Bold")
         levelName.horizontalAlignmentMode = .right
@@ -270,7 +284,7 @@ final class GameScene: SKScene {
         pauseButton.isHidden = true
         menuLayer.zPosition = 20
         (glows + lines + rings).forEach(addChild)
-        [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel,
+        [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel, glitchLabel, glitchFlash,
          captionLabel, progressBar, songName, levelName, pauseButton, playLayer, menuLayer].forEach(addChild)
     }
 
@@ -332,7 +346,7 @@ final class GameScene: SKScene {
     private func showTitleCard() {
         let card = SKNode()
         let title = GameScene.label(chart.title, size: 26, font: "AppleSDGothicNeo-Bold")
-        let level = GameScene.label("\(chart.level.name) · Lv.\(chart.level.level)", size: 14,
+        let level = GameScene.label("\(chart.level.name) · Lv.\(chart.level.levelText)", size: 14,
                                     color: chart.level.color, font: "AvenirNext-Bold")
         level.position = CGPoint(x: 0, y: -30)
         card.addChild(title)
@@ -362,6 +376,9 @@ final class GameScene: SKScene {
         clearMenu()
         dismissOverlay()
         phase = .playing
+        lastAudioMarker = audioTimeline?.markerIndex(at: position) ?? -1
+        playLayer.removeAction(forKey: "rorreJolt")
+        playLayer.position = .zero
         playLayer.isPaused = false
         playLayer.alpha = 1
         pauseButton.isHidden = false
@@ -720,6 +737,7 @@ final class GameScene: SKScene {
 
         updateTrack(now: now)
         updateSpeedLines(now: now)
+        updateAudioGlitch(now: now)
         pulse(now: now)
         progressBar.size.width = size.width * CGFloat(min(max(now / chart.duration, 0), 1))
 
@@ -779,9 +797,65 @@ final class GameScene: SKScene {
     private func updateSpeedLines(now: Double) {
         let top = size.height - lineY + 10
         for (t, line) in speedLines {
+            if line.parent == nil { playLayer.addChild(line) }
             let gap = gap(now, t)
             line.isHidden = gap < 0 || gap > top
             if !line.isHidden { line.position = CGPoint(x: size.width / 2, y: lineY + gap) }
+        }
+        for (t, line) in glitchLines {
+            if line.parent == nil { playLayer.addChild(line) }
+            let gap = gap(now, t)
+            line.isHidden = gap < 0 || gap > top
+            if !line.isHidden { line.position = CGPoint(x: size.width / 2, y: lineY + gap) }
+        }
+    }
+
+    /// RORRE 음원 변조(되감기·스킵·가감배속) 지점을 미리 보여 주는 보라-홍색 가로줄
+    private lazy var glitchLines: [(t: Double, node: SKSpriteNode)] = {
+        guard mode != .crowning, let markers = audioTimeline?.markers else { return [] }
+        return markers.filter { $0.t > 0.05 }.map { marker in
+            let line = SKSpriteNode(texture: GameScene.fadedLineTexture)
+            line.size = CGSize(width: size.width, height: 4)
+            line.color = UIColor(hex: 0xff3864)
+            line.colorBlendFactor = 1
+            line.zPosition = -0.8
+            line.isHidden = true
+            playLayer.addChild(line)
+            return (marker.t, line)
+        }
+    }()
+
+    /// RORRE 음원 구간이 바뀌는 순간 화면 흔들림과 상태 표시를 띄운다.
+    private func updateAudioGlitch(now: Double) {
+        guard let timeline = audioTimeline else { return }
+        let idx = timeline.markerIndex(at: now)
+        guard idx > lastAudioMarker else { return }
+        lastAudioMarker = idx
+        let marker = timeline.markers[idx]
+        if !marker.text.isEmpty {
+            glitchLabel.text = marker.text
+            glitchLabel.removeAllActions()
+            glitchLabel.alpha = 1
+            glitchLabel.setScale(1.3)
+            glitchLabel.run(.sequence([
+                .scale(to: 1, duration: 0.07),
+                .wait(forDuration: 0.55),
+                .fadeOut(withDuration: 0.25),
+            ]))
+        }
+        if !lite {
+            glitchFlash.removeAllActions()
+            glitchFlash.alpha = 0.14
+            glitchFlash.run(.fadeOut(withDuration: 0.18))
+            playLayer.removeAction(forKey: "rorreJolt")
+            playLayer.position = .zero
+            let jolt = SKAction.sequence([
+                .moveTo(x: 7, duration: 0.022),
+                .moveTo(x: -5, duration: 0.025),
+                .moveTo(x: 2, duration: 0.02),
+                .moveTo(x: 0, duration: 0.02),
+            ])
+            playLayer.run(jolt, withKey: "rorreJolt")
         }
     }
 
@@ -792,7 +866,8 @@ final class GameScene: SKScene {
 
     /// 주어진 시각의 스캔라인 높이
     private func scanY(_ time: Double) -> CGFloat {
-        let progress = ScanLine(bpm: chart.bpm, offset: chart.offset).progress(at: time)
+        let musicTime = audioTimeline?.position(at: time) ?? time
+        let progress = ScanLine(bpm: chart.bpm, offset: chart.offset).progress(at: musicTime)
         let top = size.height * 0.76
         let bottom = size.height * 0.16
         return top - (top - bottom) * CGFloat(progress)
@@ -890,19 +965,30 @@ final class GameScene: SKScene {
         live.state = .visible
     }
 
-    /// 같은 시각의 탭끼리·홀드끼리 짝짓고, 이어지는 계단 탭을 연결한다.
+    /// 같은 시각의 탭끼리·홀드끼리 짝짓고(RORRE 3동타 이상 포함), 이어지는 계단 탭을 연결한다.
     private func linkNotes() {
         guard mode != .crowning else { return }
+        var paired = Set<Int>()
         for (index, live) in notes.enumerated() {
-            let later = notes[(index + 1)...]
-            if live.kind == .tap || live.kind == .hold, live.partner == nil,
-               let other = later.prefix(while: { $0.note.t - live.note.t < 0.01 })
-                .first(where: { $0.kind == live.kind }) {
-                live.partner = other.note
-                other.partner = live.note
+            if (live.kind == .tap || live.kind == .hold), !paired.contains(index) {
+                var chord = [index]
+                for otherIndex in (index + 1)..<notes.count {
+                    if notes[otherIndex].note.t - live.note.t >= 0.01 { break }
+                    if notes[otherIndex].kind == live.kind, !paired.contains(otherIndex) {
+                        chord.append(otherIndex)
+                    }
+                }
+                chord.forEach { paired.insert($0) }
+                if chord.count >= 2 {
+                    let ordered = chord.sorted { notes[$0].note.x < notes[$1].note.x }
+                    for k in 0..<(ordered.count - 1) {
+                        notes[ordered[k]].partner = notes[ordered[k + 1]].note
+                    }
+                    notes[ordered[ordered.count - 1]].partner = notes[ordered[ordered.count - 2]].note
+                }
             }
             if live.kind == .stair {
-                live.nextStair = later
+                live.nextStair = notes[(index + 1)...]
                     .prefix(while: { $0.note.t - live.note.t <= 0.5 })
                     .first(where: { $0.kind == .stair && $0.note.t > live.note.t })?.note
             }
@@ -1069,7 +1155,8 @@ final class GameScene: SKScene {
     }
 
     private func pulse(now: Double) {
-        var beat = ((now - chart.offset) * chart.bpm / 60).truncatingRemainder(dividingBy: 1)
+        let musicNow = audioTimeline?.position(at: now) ?? now
+        var beat = ((musicNow - chart.offset) * chart.bpm / 60).truncatingRemainder(dividingBy: 1)
         if beat < 0 { beat += 1 }
         let strength = CGFloat(max(0, 1 - beat * 3))
         beatGlow.alpha = 0.12 + 0.22 * strength

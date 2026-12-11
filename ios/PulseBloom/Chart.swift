@@ -68,16 +68,34 @@ struct Difficulty: Decodable {
     let captions: [Caption]
     let lines: [LineChange]?
     let speeds: [SpeedChange]?
+    /// RORRE 전용 음원 변조 타임라인 (가감배속·되감기·스킵)
+    let audio: [AudioSegment]?
+    /// RORRE에서 스킵·되감기로 플레이 길이가 원본 음원과 달라질 때 쓰는 길이(초)
+    let duration: Double?
 
     var name: String { difficulty.uppercased() }
+    var isSpecial: Bool { difficulty == "special" }
+    var isRorre: Bool { difficulty == "rorre" }
+
+    /// SPECIAL은 오른쪽에 `+` (예: `13+`), RORRE는 왼쪽에 `-` (예: `-13`)를 붙인다.
+    var levelText: String {
+        switch difficulty {
+        case "special": "\(level)+"
+        case "rorre": "-\(level)"
+        default: "\(level)"
+        }
+    }
 
     var color: UIColor {
         switch difficulty {
         case "practice": UIColor(hex: 0x5ee0ff)
-        case "normal": UIColor(hex: 0x5effa0)
+        case "easy", "normal": UIColor(hex: 0x5effa0)
+        case "hard": UIColor(hex: 0x4da6ff)
         case "chaotic": UIColor(hex: 0xffd166)
         case "end": UIColor(hex: 0xff5ea8)
+        case "torment": UIColor(hex: 0xb07cff)
         case "special": UIColor(hex: 0xffb7d5)   // 벚꽃색 — 특수 채보가 나오는 난이도
+        case "rorre": UIColor(hex: 0xff3864)     // 글리치 크림슨 — RORRE 특수 기믹 난이도
         default: UIColor(hex: 0xb07cff)
         }
     }
@@ -110,12 +128,13 @@ struct Chart {
 
     var title: String { song.title }
     var audio: String { song.id }
-    var duration: Double { song.duration }
+    var duration: Double { level.duration ?? song.duration }
     var bpm: Double { song.bpm }
     var offset: Double { song.offset }
     var approach: Double { level.approach }
     var notes: [Note] { level.notes }
     var captions: [Caption] { level.captions }
+    var audioTimeline: AudioTimeline? { AudioTimeline(level.audio, length: duration) }
 
     static let defaultLineCount = 2
 

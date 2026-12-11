@@ -323,9 +323,11 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             .filter { !$0.isEmpty }.joined(separator: "  ·  ")
         dots.currentPage = packIndex
 
+        let crowded = song.charts.count >= 5
+        levels.spacing = crowded ? 6 : 8
         levels.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (index, level) in song.charts.enumerated() {
-            levels.addArrangedSubview(levelButton(level, index: index))
+            levels.addArrangedSubview(levelButton(level, index: index, crowded: crowded))
         }
 
         let level = song.charts[levelIndex]
@@ -337,12 +339,14 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         scoreLabel.text = best.map { $0.score.formatted() } ?? "아직 없음"
     }
 
-    private func levelButton(_ level: Difficulty, index: Int) -> UIButton {
+    private func levelButton(_ level: Difficulty, index: Int, crowded: Bool) -> UIButton {
         let isSelected = index == levelIndex
         var config = UIButton.Configuration.filled()
-        config.title = "\(level.level)"
+        config.title = level.levelText
         config.subtitle = level.name
         config.titleAlignment = .center
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: crowded ? 3 : 8,
+                                                       bottom: 6, trailing: crowded ? 3 : 8)
         // 고른 난이도는 그 색 물감을 진하게, 나머지는 옅게 칠한다.
         config.background.image = Watercolor.stroke(color: level.color.mixed(with: Theme.ink, 0.12),
                                                     opacity: isSelected ? 0.75 : 0.22, seed: level.difficulty)
@@ -351,20 +355,25 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         config.baseForegroundColor = isSelected ? Theme.ink : Theme.ink.withAlphaComponent(0.55)
         config.titleTextAttributesTransformer = .init { attributes in
             var attributes = attributes
-            attributes.font = UI.font(size: 20, weight: .heavy, serif: true)
+            attributes.font = UI.font(size: crowded ? 18 : 20, weight: .heavy, serif: true)
             return attributes
         }
         config.subtitleTextAttributesTransformer = .init { attributes in
             var attributes = attributes
-            attributes.font = UI.font(size: 10, weight: .bold, serif: true)
+            attributes.font = UI.font(size: crowded ? 8.5 : 10, weight: .bold, serif: true)
             return attributes
         }
-        return UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
+        let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             chosen[currentSong.id] = index
             UISelectionFeedbackGenerator().selectionChanged()
             refresh(animated: false)
         })
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.7
+        button.subtitleLabel?.adjustsFontSizeToFitWidth = true
+        button.subtitleLabel?.minimumScaleFactor = 0.65
+        return button
     }
 
     private func openGame(calibrating: Bool) {

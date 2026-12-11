@@ -66,7 +66,7 @@ final class PauseOverlay: Overlay {
          calibrate: @escaping () -> Void, quit: @escaping () -> Void) {
         super.init(wide: wide)
         let title = UI.label("일시정지", size: 34, weight: .bold, serif: true)
-        let song = UI.label("\(chart.title) · \(chart.level.name)", size: 15, alpha: 0.6)
+        let song = UI.label("\(chart.title) · \(chart.level.name) \(chart.level.levelText)", size: 15, alpha: 0.6)
         content.addArrangedSubview(title)
         content.addArrangedSubview(song)
         content.setCustomSpacing(wide ? 20 : 36, after: song)
@@ -96,7 +96,7 @@ final class ResultOverlay: Overlay {
         actions.spacing = 8
 
         let song = UI.label(chart.title, size: 19, weight: .semibold)
-        let level = UI.label("\(chart.level.name) · Lv.\(chart.level.level)", size: 13, weight: .bold,
+        let level = UI.label("\(chart.level.name) · Lv.\(chart.level.levelText)", size: 13, weight: .bold,
                              color: chart.level.color.pigment)
         let grade = UI.label(keeper.grade, size: wide ? 80 : 104, weight: .heavy, color: theme.accent.pigment, serif: true)
         let badge = keeper.isAllPerfect ? "ALL PERFECT" : keeper.isFullCombo ? "FULL COMBO" : ""

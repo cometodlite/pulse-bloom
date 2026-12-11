@@ -234,8 +234,19 @@ enum Watercolor {
                 let angle = CGFloat.pi / 2 + CGFloat(index) / 6 * .pi
                 shape.append(CGPoint(x: inset + r + cos(angle) * r, y: size.height / 2 + sin(angle) * r))
             }
-            paint(shape, color: color, in: context.cgContext, random: &random,
-                  layers: 18, opacity: 0.16 * opacity, spread: 0.12)
+            // 긴 윗변·아랫변을 짧게 잘라 둔다. 변이 길면 번질 때 가운데가 크게 패여 글자를 가린다.
+            var dense: [CGPoint] = []
+            for index in shape.indices {
+                let a = shape[index], b = shape[(index + 1) % shape.count]
+                let steps = max(1, Int(hypot(b.x - a.x, b.y - a.y) / 12))
+                for step in 0..<steps {
+                    let f = CGFloat(step) / CGFloat(steps)
+                    let wobble = step == 0 ? 0 : random.range(-0.8, 0.8)
+                    dense.append(CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f + wobble))
+                }
+            }
+            paint(dense, color: color, in: context.cgContext, random: &random,
+                  layers: 18, opacity: 0.16 * opacity, spread: 0.2)
         }
         let stretchable = image.resizableImage(withCapInsets: UIEdgeInsets(top: 0, left: 40, bottom: 0, right: 40),
                                                resizingMode: .stretch)

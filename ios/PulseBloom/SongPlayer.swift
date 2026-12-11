@@ -17,9 +17,17 @@ final class SongPlayer {
     /// 플레이어가 보정한 입력 오프셋(초). 양수면 늦게 누르는 만큼 판정을 뒤로 민다.
     var inputOffset: Double = 0
 
-    init(resource: String) throws {
-        guard let url = Bundle.main.url(forResource: resource, withExtension: "mp3") else {
+    init(resource: String, timeline: AudioTimeline? = nil, duration: Double = 0, cacheName: String = "") throws {
+        guard let sourceURL = Bundle.main.url(forResource: resource, withExtension: "mp3") else {
             throw CocoaError(.fileNoSuchFile)
+        }
+        let url: URL
+        if let timeline {
+            url = try RorreAudio.renderedFile(source: sourceURL, timeline: timeline,
+                                              length: max(duration, 1),
+                                              name: cacheName.isEmpty ? resource : cacheName)
+        } else {
+            url = sourceURL
         }
         file = try AVAudioFile(forReading: url)
 
