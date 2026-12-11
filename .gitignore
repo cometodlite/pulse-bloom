@@ -4,3 +4,9 @@ node_modules/
 *.log
 .vscode/
 .idea/
+
+# Xcode 사용자 상태
+xcuserdata/
+*.xcuserstate
+# listen.py가 만드는 분석 그림 (다시 만들 수 있음)
+reports/listen/
