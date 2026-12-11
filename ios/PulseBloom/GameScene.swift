@@ -718,6 +718,7 @@ final class GameScene: SKScene {
         }
 
         updateTrack(now: now)
+        updateSpeedLines(now: now)
         pulse(now: now)
         progressBar.size.width = size.width * CGFloat(min(max(now / chart.duration, 0), 1))
 
@@ -750,6 +751,38 @@ final class GameScene: SKScene {
 
     private var fallSpeed: CGFloat { (size.height - lineY) / CGFloat(chart.approach) }
     private lazy var scroll = Scroll(chart.level.speeds ?? [])
+
+    /// 변속 지점을 알려 주는 가로줄. 빨강 = 가속, 파랑 = 감속. 노트와 같이 내려온다.
+    private lazy var speedLines: [(t: Double, node: SKSpriteNode)] = {
+        guard mode != .crowning else { return [] }
+        var previous = 1.0
+        var lines: [(t: Double, node: SKSpriteNode)] = []
+        for change in (chart.level.speeds ?? []).sorted(by: { $0.t < $1.t }) {
+            defer { previous = change.speed }
+            // 곡 시작 속도는 지점이 아니라 줄을 두지 않는다.
+            guard change.t > 0.05, change.speed != previous else { continue }
+            let line = SKSpriteNode(texture: GameScene.fadedLineTexture)
+            line.size = CGSize(width: size.width, height: 3)
+            line.color = change.speed > previous
+                ? UIColor(red: 1, green: 0.25, blue: 0.3, alpha: 1)
+                : UIColor(red: 0.3, green: 0.6, blue: 1, alpha: 1)
+            line.colorBlendFactor = 1
+            line.zPosition = -1
+            line.isHidden = true
+            playLayer.addChild(line)
+            lines.append((change.t, line))
+        }
+        return lines
+    }()
+
+    private func updateSpeedLines(now: Double) {
+        let top = size.height - lineY + 10
+        for (t, line) in speedLines {
+            let gap = gap(now, t)
+            line.isHidden = gap < 0 || gap > top
+            if !line.isHidden { line.position = CGPoint(x: size.width / 2, y: lineY + gap) }
+        }
+    }
 
     /// 지금(now)부터 time까지의 화면상 거리 (변속 반영)
     private func gap(_ now: Double, _ time: Double) -> CGFloat {
