@@ -1202,6 +1202,8 @@ final class GameScene: SKScene {
                     pauseGame()
                     return
                 }
+                // 오토플레이 중에는 손가락이 노트 판정에 끼어들지 않는다 (일시정지만 가능)
+                if autoplay { continue }
                 player.playClick()
                 // 프레임 시각이 아니라 손가락이 실제로 닿은 시각으로 판정한다.
                 touchDown(ObjectIdentifier(touch), at: location, time: player.songTime(at: touch.timestamp))
@@ -1216,7 +1218,7 @@ final class GameScene: SKScene {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard phase == .playing, let player else { return }
+        guard phase == .playing, !autoplay, let player else { return }
         for touch in touches {
             touchMove(ObjectIdentifier(touch), to: touch.location(in: self),
                       time: player.songTime(at: touch.timestamp))
@@ -1227,7 +1229,7 @@ final class GameScene: SKScene {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { release(touches) }
 
     private func release(_ touches: Set<UITouch>) {
-        guard phase == .playing, let player else { return }
+        guard phase == .playing, !autoplay, let player else { return }
         for touch in touches {
             touchUp(ObjectIdentifier(touch), time: player.songTime(at: touch.timestamp))
         }
