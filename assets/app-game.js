@@ -31,7 +31,8 @@ function buildObjects(){
         const cnx = hasVariedY ? o.x        : crownToX(i);
         const cny = hasVariedY ? (o.y||0.5) : crownToY(i);
         return {
-            t, type:o.type, dur:o.dur||0,
+            // 웹은 스와이프 사쿠라를 아직 못 그려서 탭으로 친다. stair(iOS 이름)는 웹의 drag와 같다.
+            t, type: o.type==='swipe' ? 'tap' : o.type==='stair' ? 'drag' : o.type, dur:o.dur||0,
             nx:o.x, ny:o.y||0.5, cnx, cny, hint:o.hint||null,
             phase,
             zx: phase==='blooming' ? snapToZone(o.x) : o.x,
