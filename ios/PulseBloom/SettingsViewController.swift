@@ -62,7 +62,7 @@ final class SettingsViewController: UIViewController {
         enter.baseBackgroundColor = UIColor(hex: 0xb9a2ff)
         enter.baseForegroundColor = Theme.ink
         enter.cornerStyle = .medium
-        let enterButton = UIButton(configuration: enter, primaryAction: UIAction { [weak self] _ in
+        let submit = { [weak self] in
             guard let self else { return }
             if Settings.unlockDeveloperBeta(code: codeField.text ?? "") {
                 codeField.text = ""
@@ -76,7 +76,18 @@ final class SettingsViewController: UIViewController {
                 return
             }
             updateBetaStatus()
-        })
+        }
+        let enterButton = UIButton(configuration: enter, primaryAction: UIAction { _ in submit() })
+        // 숫자 키패드에는 완료 키가 없어서, 키패드 위에 닫기·확인 막대를 붙인다
+        let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        bar.items = [
+            UIBarButtonItem(title: "닫기", primaryAction: UIAction { _ in codeField.resignFirstResponder() }),
+            UIBarButtonItem(systemItem: .flexibleSpace),
+            UIBarButtonItem(title: "확인", primaryAction: UIAction { _ in submit() }),
+        ]
+        bar.sizeToFit()
+        codeField.inputAccessoryView = bar
+        codeField.addAction(UIAction { [weak self] _ in self?.revealCodeField() }, for: .editingDidBegin)
         let codeRow = UIStackView(arrangedSubviews: [codeField, enterButton])
         codeRow.spacing = 10
         let lockButton = UI.button("베타 곡 다시 숨기기", style: .secondary) { [weak self] in
@@ -121,6 +132,7 @@ final class SettingsViewController: UIViewController {
                               note("이 기기의 화면은 최대 \(maximum)fps · 무제한은 화면 최대치로 그립니다")]),
             section("채보 크기", [sizes]),
             section("개발자 베타", [codeRow, lockButton, betaStatus]),
+            section("크레딧", Self.credits.map { credit($0.name, $0.role) }),
         ], spacing: 22)
         stack.alignment = .fill
 
@@ -131,6 +143,20 @@ final class SettingsViewController: UIViewController {
             view.addSubview(subview)
             subview.translatesAutoresizingMaskIntoConstraints = false
         }
+        // 키패드가 올라오면 가려지는 만큼 스크롤 여백을 늘려 코드 칸·확인 버튼이 보이게
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification,
+                                               object: nil, queue: .main) { [weak self] note in
+            guard let self, let scroll = self.scroll,
+                  let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            self.keyboardTop = end.minY
+            let keyboard = scroll.convert(end, from: nil)
+            let overlap = max(0, scroll.bounds.maxY - keyboard.minY)
+            scroll.contentInset.bottom = overlap
+            scroll.verticalScrollIndicatorInsets.bottom = overlap
+            if overlap > 0 { self.revealCodeField() }
+        }
+        scroll.keyboardDismissMode = .interactive
+        self.scroll = scroll
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let safe = view.safeAreaLayoutGuide
@@ -150,6 +176,23 @@ final class SettingsViewController: UIViewController {
     }
 
     private var codeRow: UIView?
+    private weak var scroll: UIScrollView?
+    private var keyboardTop = CGFloat.greatestFiniteMagnitude
+
+    /// 키패드가 다 올라온 뒤 코드 칸이 보이도록 스크롤
+    private func revealCodeField() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let scroll, let row = codeRow?.superview,
+                  codeRow?.isHidden == false, scroll.contentInset.bottom > 0 else { return }
+            // 코드 칸 아래 끝이 키패드(위 막대 포함)보다 24pt 위에 오도록 올린다
+            let bottom = row.convert(row.bounds, to: nil).maxY
+            let push = bottom + 24 - keyboardTop
+            guard push > 0 else { return }
+            let maxY = scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
+            let y = min(scroll.contentOffset.y + push, max(maxY, scroll.contentOffset.y))
+            scroll.setContentOffset(CGPoint(x: 0, y: y), animated: true)
+        }
+    }
     private var lockButton: UIView?
 
     private func updateBetaStatus() {
@@ -176,6 +219,25 @@ final class SettingsViewController: UIViewController {
         let row = UIStackView(arrangedSubviews: [label, control])
         row.alignment = .center
         row.spacing = 12
+        return row
+    }
+
+    /// 만든 사람들
+    static let credits: [(name: String, role: String)] = [
+        ("Luna_1o", "개발자 · 곡 제공자"),
+        ("laikai", "개발자"),
+        ("Redo", "일러스트레이터"),
+        ("InStar", "채보가 · 곡 제공자"),
+    ]
+
+    private func credit(_ name: String, _ role: String) -> UIView {
+        let who = UI.label(name, size: 16, weight: .semibold)
+        who.textAlignment = .left
+        let what = UI.label(role, size: 13, alpha: 0.55)
+        what.textAlignment = .right
+        let row = UIStackView(arrangedSubviews: [who, what])
+        row.alignment = .firstBaseline
+        row.distribution = .equalSpacing
         return row
     }
 
