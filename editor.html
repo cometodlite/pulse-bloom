@@ -124,23 +124,101 @@ input[type=number]{ width:80px; }
 .cal-readout { margin:16px 0; font-size:.9rem; color:#e8e2f5; min-height:22px; font-variant-numeric:tabular-nums; }
 .cal-readout b { color:#5ee0ff; }
 .cal-btns { display:flex; gap:10px; justify-content:center; }
+
+/* ── Mode E: 곡 채보 편집 ── */
+#e-canvas { width:100%; display:block; border-radius:10px; background:#08060f;
+    border:1px solid rgba(176,124,255,.15); cursor:crosshair; touch-action:none; margin-top:10px; }
+select { background:#151024; border:1px solid rgba(255,255,255,.14); border-radius:8px; color:#fff;
+    padding:7px 10px; font-family:inherit; font-size:.85rem; }
+#e-inspect { min-height:38px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:.8rem; color:#cdbff0;
+    margin-top:10px; padding:8px 10px; background:rgba(255,255,255,.03); border-radius:10px; }
+#e-inspect input[type=number]{ width:84px; padding:5px 8px; }
+#e-inspect kbd, .hint kbd { background:rgba(255,255,255,.1); border-radius:4px; padding:1px 6px; font-family:monospace; color:#cdbff0; }
+#e-issues { max-height:180px; overflow-y:auto; margin-top:8px; font-size:.78rem; font-variant-numeric:tabular-nums; }
+.e-issue { padding:4px 8px; border-radius:6px; cursor:pointer; }
+.e-issue:hover { background:rgba(255,255,255,.06); }
+.e-issue.err { color:#ff7c93; } .e-issue.warn { color:#ffd166; }
+.e-ok { color:#5effa0; padding:4px 8px; }
+#e-stats { font-size:.8rem; color:#9a90be; margin-top:10px; }
+.e-status { font-size:.78rem; } .e-status.ok { color:#5effa0; } .e-status.warn { color:#ffd166; } .e-status.err { color:#ff7c93; }
 </style>
 </head>
 <body>
 <div class="wrap">
     <h1>PULSE BLOOM 채보 에디터 <span class="dev-tag">DEV ONLY</span></h1>
-    <div class="sub">Mode A: 키보드로 박자 탭 기록 &nbsp;·&nbsp; Mode B: BPM 타임라인에서 정밀 배치 — 둘 다 같은 노트 목록을 공유합니다</div>
+    <div class="sub">곡 채보 편집: 게임에 들어 있는 곡을 열어 바로 고치고 저장 &nbsp;·&nbsp; Mode A~C: 새 곡을 처음부터 찍을 때</div>
 
     <!-- ── mode tab bar ── -->
     <div class="tab-bar">
-        <button class="tab-btn active" id="tab-a" onclick="switchTab('a')">🎵 Mode A — 키보드 탭 기록</button>
+        <button class="tab-btn active" id="tab-e" onclick="switchTab('e')">✏️ 곡 채보 편집</button>
+        <button class="tab-btn" id="tab-a" onclick="switchTab('a')">🎵 Mode A — 키보드 탭 기록</button>
         <button class="tab-btn" id="tab-b" onclick="switchTab('b')">📐 Mode B — BPM 타임라인 배치</button>
         <button class="tab-btn" id="tab-c" onclick="switchTab('c')">🎮 Mode C — 캔버스 직접 클릭</button>
         <button class="tab-btn" id="tab-d" onclick="switchTab('d')" style="display:none">🤖 Mode D — AI 자동 생성</button>
     </div>
 
+    <!-- ══ MODE E — 기존 곡 채보 편집 ══ -->
+    <div id="mode-e-section">
+        <div class="card">
+            <h2>곡 · 난이도</h2>
+            <div class="row">
+                <select id="e-song"></select>
+                <select id="e-diff"></select>
+                <button class="ctl primary" id="e-load">열기</button>
+                <span class="lbl">레벨</span><input type="number" id="e-level" min="1" max="20" style="width:64px">
+                <span class="lbl">낙하 시간(초)</span><input type="number" id="e-approach" step="0.05" min="0.3" max="3" style="width:72px">
+                <span class="lbl" id="e-bpm"></span>
+            </div>
+            <div class="row"><span class="lbl" id="e-server"></span></div>
+        </div>
+        <div id="e-work" class="disabled-area">
+            <div class="card">
+                <div class="row">
+                    <button class="ctl primary" id="e-play">▶ 재생</button>
+                    <button class="ctl" id="e-home">■ 처음</button>
+                    <span class="time" id="e-time">0:00.00</span>
+                    <select id="e-rate"><option value="1">1.0×</option><option value="0.75">0.75×</option><option value="0.5">0.5×</option></select>
+                    <label class="lbl"><input type="checkbox" id="e-ticks" checked> 노트 틱</label>
+                    <label class="lbl"><input type="checkbox" id="e-metro"> 메트로놈</label>
+                    <span class="lbl" style="margin-left:auto">확대</span>
+                    <button class="ctl" id="e-zoom-out">−</button><button class="ctl" id="e-zoom-in">+</button>
+                </div>
+                <div class="row">
+                    <button class="ctl e-tool" data-k="select">V 선택</button>
+                    <button class="ctl e-tool sel" data-k="tap">1 탭</button>
+                    <button class="ctl e-tool" data-k="hold">2 홀드</button>
+                    <button class="ctl e-tool" data-k="stair">3 스테어</button>
+                    <button class="ctl e-tool" data-k="swipe" title="SPECIAL 난이도 전용">4 스와이프</button>
+                    <button class="ctl e-tool" data-k="flower" title="SPECIAL 난이도 전용">5 플라워</button>
+                    <label class="lbl" style="margin-left:10px"><input type="checkbox" id="e-snap" checked> 박자 격자</label>
+                    <select id="e-div">
+                        <option value="1">1/1 (정박)</option><option value="2">1/2 (8분)</option><option value="3">1/3 (셋잇단)</option>
+                        <option value="4" selected>1/4 (16분)</option><option value="6">1/6</option><option value="8">1/8 (32분)</option>
+                    </select>
+                    <button class="ctl" id="e-undo">↩ 실행취소</button>
+                    <button class="ctl" id="e-redo">↪ 다시</button>
+                    <button class="ctl primary" id="e-save" style="margin-left:auto">💾 저장</button>
+                </div>
+                <canvas id="e-canvas"></canvas>
+                <div id="e-inspect"></div>
+                <div class="row" style="margin-top:6px"><span class="e-status" id="e-status"></span></div>
+                <div class="hint">
+                    <b>빈 곳 클릭</b> = 지금 도구로 노트 추가 (홀드·플라워는 끌어서 길이) · <b>노트 끌기</b> = 이동 · <b>꼬리 끝 끌기</b> = 길이 · <b>우클릭</b> = 삭제 · <b>Shift+클릭</b> = 여러 개 선택 · <b>V 도구나 Alt+끌기</b> = 상자 선택<br>
+                    맨 위 눈금자 클릭 = 재생 위치 · <kbd>Space</kbd> 재생 · 휠 = 좌우 이동 · <kbd>⌘</kbd>+휠 = 확대 · <kbd>⌘Z</kbd> 실행취소 · <kbd>⌘S</kbd> 저장<br>
+                    선택한 노트: <kbd>←</kbd><kbd>→</kbd> 격자 한 칸(<kbd>Shift</kbd> 1ms) · <kbd>↑</kbd><kbd>↓</kbd> 위치 · <kbd>M</kbd> 좌우 뒤집기 · <kbd>P</kbd> 반대쪽에 하나 더 (투클릭) · <kbd>D</kbd> 스와이프 방향 · <kbd>⌘C</kbd>/<kbd>⌘V</kbd> 재생선 위치에 붙여넣기<br>
+                    아래 두 띠: <b>선 개수</b>·<b>변속</b> — 빈 곳 클릭으로 추가, 끌어서 이동, 클릭 후 위 칸에서 값 수정, 우클릭 삭제. 흰 테두리 = 투클릭, 빨간 테두리 = 검사에 걸린 노트.
+                </div>
+            </div>
+            <div class="card">
+                <h2>검사</h2>
+                <div id="e-stats"></div>
+                <div id="e-issues"></div>
+            </div>
+        </div>
+    </div>
+
     <!-- 1. 음악 (공통) -->
-    <div class="card">
+    <div class="card" id="music-card" style="display:none">
         <h2>1 · 음악 불러오기</h2>
         <div id="drop">
             <div>🎵 여기로 음악 파일을 <b>드래그</b>하거나 <b>클릭</b>해서 선택</div>
@@ -151,7 +229,7 @@ input[type=number]{ width:80px; }
     </div>
 
     <!-- ══ MODE A ══ -->
-    <div id="mode-a-section">
+    <div id="mode-a-section" style="display:none">
         <div id="work-a" class="disabled-area">
             <div class="card">
                 <h2>2A · 재생 & 키보드 기록</h2>
@@ -331,7 +409,7 @@ input[type=number]{ width:80px; }
     </div>
 
     <!-- 3. 공통: 검토 & 내보내기 -->
-    <div class="card">
+    <div class="card" id="export-card" style="display:none">
         <h2>3 · 검토 & 내보내기</h2>
         <div class="row">
             <input type="text" id="title" placeholder="곡 제목 (예: ALICE IS - Miss Master)" style="flex:1;min-width:200px">
@@ -395,7 +473,7 @@ let notes = [];   // {t(raw A offset), nx(0-1), ny:0.5, type, dur, key?, lane?, 
 let selectedNote = null;  // globally selected note (used by whichever mode is active)
 
 // ── Tab switching ──
-let currentTab = 'a';
+let currentTab = 'e';
 function switchTab(t){
     currentTab = t;
     document.getElementById('tab-a').classList.toggle('active', t==='a');
@@ -406,6 +484,11 @@ function switchTab(t){
     document.getElementById('mode-b-section').style.display = t==='b' ? '' : 'none';
     document.getElementById('mode-c-section').style.display = t==='c' ? '' : 'none';
     document.getElementById('mode-d-section').style.display = t==='d' ? '' : 'none';
+    document.getElementById('tab-e').classList.toggle('active', t==='e');
+    document.getElementById('mode-e-section').style.display = t==='e' ? '' : 'none';
+    document.getElementById('music-card').style.display = t==='e' ? 'none' : '';
+    document.getElementById('export-card').style.display = t==='e' ? 'none' : '';
+    if(t==='e' && window.peResize) window.peResize();
     selectedNote = null;
     updateSelInfoA(); updateBSelInfo();
     if(t==='b'){ bResize(); bRenderLoop(); }
@@ -694,6 +777,7 @@ function loopA(){
 window.addEventListener('keydown', e=>{
     if(cal.active){ if(e.key===' '||e.code==='Space'){ e.preventDefault(); calTap(); } return; }
     if(e.target.tagName==='INPUT') return;
+    if(currentTab==='e') return;   // 곡 채보 편집 탭은 editor-song.js가 키를 처리한다
     const k=e.key.toLowerCase();
     if(k===' '||e.code==='Space'){ e.preventDefault(); reviewMode=false; togglePlay(); return; }
     // Mode B arrow nudge
@@ -1698,5 +1782,7 @@ document.getElementById('d-clear-btn').onclick = ()=>{
 updateStats();
 window.addEventListener('load', ()=>{ sizeTL(); bResize(); bDrawTimeline(); cResize(); });
 </script>
+<script src="assets/songs.js"></script>
+<script src="assets/editor-song.js"></script>
 </body>
 </html>

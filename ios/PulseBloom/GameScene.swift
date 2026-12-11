@@ -82,8 +82,8 @@ final class GameScene: SKScene {
     private let mode: GameMode = ProcessInfo.processInfo.arguments.contains("-crowning") ? .crowning : .raining
     private let judgeLine = SKSpriteNode()
     private let scanLine = SKSpriteNode()
-    /// `-autoplay` 실행 인자: 모든 노트를 정확히 친다 (화면 확인용)
-    private let autoplay = ProcessInfo.processInfo.arguments.contains("-autoplay")
+    /// 자동 플레이 (설정 또는 `-autoplay` 실행 인자): 모든 노트를 정확히 친다. 기록은 저장하지 않는다.
+    private let autoplay = Settings.autoplay || ProcessInfo.processInfo.arguments.contains("-autoplay")
 
     private let playLayer = SKNode()
     private let menuLayer = SKNode()
@@ -220,7 +220,7 @@ final class GameScene: SKScene {
         let songName = GameScene.label(chart.title, size: 12, color: UIColor.white.withAlphaComponent(0.55))
         songName.horizontalAlignmentMode = .left
         songName.position = CGPoint(x: 22, y: 34)
-        let levelName = GameScene.label("\(chart.level.name) \(chart.level.level)", size: 12,
+        let levelName = GameScene.label("\(chart.level.name) \(chart.level.level)" + (autoplay ? " · AUTO" : ""), size: 12,
                                         color: chart.level.color, font: "AvenirNext-Bold")
         levelName.horizontalAlignmentMode = .right
         levelName.position = CGPoint(x: size.width - 22, y: 34)

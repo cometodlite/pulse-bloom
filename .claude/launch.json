@@ -4,8 +4,22 @@
     {
       "name": "pulse-bloom",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["serve", "-p", "5500", "."],
+      "runtimeArgs": [
+        "serve",
+        "-p",
+        "5500",
+        "."
+      ],
       "port": 5500
+    },
+    {
+      "name": "pulse-bloom-editor",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "scripts/editor-server.py",
+        "5501"
+      ],
+      "port": 5501
     }
   ]
 }

@@ -14,12 +14,15 @@ import re
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "ios" / "PulseBloom" / "Resources"
 # assets/app-state.js 의 PREVIEW_STARTS
-PREVIEW_STARTS = {"miss-master": 46, "want-you": 125, "cut-your-string": 53}
+PREVIEW_STARTS = {"miss-master": 46, "want-you": 125, "cut-your-string": 53, "dear-to-my-love": 65.4, "why-we-still-live": 20.5}
 KINDS = {"tap", "hold", "stair", "swipe", "flower"}
 EXTRA = ROOT / "source" / "ios-charts"
 
 
 def convert(song, difficulty, chart):
+    # 웹의 drag(누르고만 있으면 처리되는 노트)는 iOS의 스테어 탭과 같다.
+    chart = {**chart, "objects": [{**n, "type": "stair"} if n["type"] == "drag" else n
+                                  for n in chart["objects"]]}
     unknown = {n["type"] for n in chart["objects"]} - KINDS
     if unknown or chart.get("events"):
         raise SystemExit(f"{song['id']}/{difficulty}: iOS 앱이 아직 지원하지 않는 항목 {unknown or 'events'}")

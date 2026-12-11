@@ -29,6 +29,12 @@ final class SettingsViewController: UIViewController {
             self?.onMusicVolumeChange(value)
         }
 
+        // 자동 플레이
+        let autoSwitch = UISwitch()
+        autoSwitch.isOn = Settings.autoplay
+        autoSwitch.onTintColor = UIColor(hex: 0xb9a2ff)
+        autoSwitch.addAction(UIAction { _ in Settings.autoplay = autoSwitch.isOn }, for: .valueChanged)
+
         // 프레임
         let rates = Settings.frameRates
         let maximum = UIScreen.main.maximumFramesPerSecond
@@ -52,6 +58,8 @@ final class SettingsViewController: UIViewController {
             title,
             section("효과음", [row("터치 효과음", hitSwitch), row("효과음 크기", effectSlider)]),
             section("음악", [row("음악 크기", musicSlider)]),
+            section("플레이", [row("자동 플레이", autoSwitch),
+                             note("켜면 노트를 자동으로 칩니다. 채보 구경용이라 기록은 저장되지 않아요")]),
             section("프레임", [frames,
                               note("이 기기의 화면은 최대 \(maximum)fps · 무제한은 화면 최대치로 그립니다")]),
             section("채보 크기", [sizes]),

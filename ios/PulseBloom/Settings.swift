@@ -10,6 +10,12 @@ enum Settings {
         set { store.set(newValue, forKey: "hitSound") }
     }
 
+    /// 자동 플레이: 노트를 자동으로 친다. 채보 구경·연습용이라 기록은 저장하지 않는다.
+    static var autoplay: Bool {
+        get { store.bool(forKey: "autoplay") }
+        set { store.set(newValue, forKey: "autoplay") }
+    }
+
     /// 0...1
     static var effectVolume: Float {
         get { store.object(forKey: "effectVolume") as? Float ?? 0.7 }

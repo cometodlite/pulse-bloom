@@ -54,15 +54,22 @@ def main():
     frames = librosa.onset.onset_detect(onset_envelope=env, sr=ai.SR, hop_length=ai.HOP, units="frames")
     top = np.percentile(env[frames], 95)
     beat = 60 / BPM
-    events = []
+    # 연습 채보는 박자를 익히는 곳이라 정박·반박에 있는 소리만 쓰고,
+    # 노트 시각은 박자 격자에 정확히 맞춘다 (NORMAL 채보와 같은 방식).
+    half = beat / 2
+    events = {}
     for f in frames:
         t = float(librosa.frames_to_time(f, sr=ai.SR, hop_length=ai.HOP))
-        # 정박·반박에 가까운 소리를 우선 (음악의 강세)
-        phase = ((t - OFFSET) / (beat / 2)) % 1
-        on_grid = 0.4 if min(phase, 1 - phase) * beat / 2 < 0.04 else 0.0
+        k = round((t - OFFSET) / half)
+        g = round(OFFSET + k * half, 3)
+        if abs(t - g) > 0.04:
+            continue
         sung = [v for v in vocals if abs(v["t"] - t) < 0.08]
-        events.append({"t": t, "s": min(1.0, env[f] / top) + on_grid + (0.3 if sung else 0),
-                       "sustain": max((v["end"] - t for v in sung), default=0.0)})
+        e = {"t": g, "s": min(1.0, env[f] / top) + (0.4 if k % 2 == 0 else 0) + (0.3 if sung else 0),
+             "sustain": max((v["end"] - t for v in sung), default=0.0)}
+        if g not in events or e["s"] > events[g]["s"]:
+            events[g] = e
+    events = list(events.values())
     _ = drums
 
     def pick(a, b, gap, limit=None):
@@ -79,7 +86,10 @@ def main():
         """보컬이 실제로 이어지는 길이. 짧으면 다음 소리 직전까지 늘린다."""
         nxt = [x["t"] for x in events if x["t"] > e["t"] + 0.2]
         room = (min(nxt) if nxt else until) - e["t"]
-        return round(float(np.clip(max(e["sustain"], min(room - 0.15, 1.6)), 0.5, 2.4)), 3)
+        dur = float(np.clip(max(e["sustain"], min(room - 0.15, 1.6)), 0.5, 2.4))
+        # 홀드 끝도 반박 격자에 맞춘다
+        end = OFFSET + round((e["t"] + dur - OFFSET) / half) * half
+        return round(max(half, end - e["t"]), 3)
 
     notes, caps = [], []
     side = 1
@@ -126,13 +136,11 @@ def main():
             ts = [e["t"] for e in events if start <= e["t"] < b]
             i = 0
             while i < len(ts) and made < 3:
-                run = [ts[i]]
-                for x in ts[i + 1:]:
-                    if 0.12 <= x - run[-1] <= 0.4 and len(run) < 6:
-                        run.append(x)
-                    elif x - run[-1] > 0.4:
-                        break
-                if len(run) >= 4 and run[0] >= t:
+                # 반박 간격으로 5칸. 스테어는 누르고만 있으면 되므로 칸마다 소리가 없어도 되지만,
+                # 절반 넘게는 실제 소리 위에 있어야 한다.
+                run = [round(ts[i] + n * half, 3) for n in range(5)]
+                heard = sum(any(abs(x - y) < 0.01 for y in ts) for x in run)
+                if heard >= 3 and run[-1] < b and run[0] >= t:
                     x0 = 0.25 if made % 2 == 0 else 0.75
                     x1 = 0.5 if made == 2 else 1 - x0
                     if made == 2:
@@ -141,7 +149,7 @@ def main():
                         notes.append({"t": x, "type": "stair",
                                       "x": round(x0 + (x1 - x0) * n / (len(run) - 1), 3)})
                     made, t = made + 1, run[-1] + 1.0
-                    i += len(run)
+                    i = next((j for j, y in enumerate(ts) if y > run[-1] + 1.0), len(ts))
                 else:
                     i += 1
             if made == 0:

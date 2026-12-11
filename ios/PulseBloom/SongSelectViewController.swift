@@ -7,7 +7,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     private var selected = 0
     /// 곡마다 마지막으로 고른 난이도
     private var chosen: [String: Int] = [:]
-    private var preview: AVAudioPlayer?
+    private var preview: PreviewPlayer?
     private var openedFromLaunchArguments = false
 
     private let background = GradientView()
@@ -193,13 +193,10 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         guard let url = Bundle.main.url(forResource: song.id, withExtension: "mp3") else { return }
         if preview?.url == url, preview?.isPlaying == true { return }
         stopPreview()
-        guard let player = try? AVAudioPlayer(contentsOf: url) else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        player.currentTime = song.preview
-        player.numberOfLoops = -1
-        player.volume = 0
-        player.play()
-        player.setVolume(Settings.musicVolume * 0.75, fadeDuration: 0.6)
+        // 웹과 같은 먹먹한 미리듣기 (700Hz 저역 통과 + 30초 반복)
+        guard let player = try? PreviewPlayer(url: url, start: song.preview,
+                                              volume: Settings.musicVolume * 0.75),
+              (try? player.play()) != nil else { return }
         preview = player
     }
 
