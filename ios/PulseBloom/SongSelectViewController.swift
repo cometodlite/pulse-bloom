@@ -3,7 +3,11 @@ import UIKit
 
 /// 곡 선택 화면. 커버를 좌우로 넘겨 곡을 고르고, 난이도를 고른 뒤 시작한다.
 final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
-    private let songs: [Song]
+    /// 앱에 들어 있는 모든 곡
+    private let allSongs: [Song]
+    /// 지금 보이는 곡 (팩 순서). 튜토리얼·개발자 베타 설정에 따라 바뀐다.
+    private var songs: [Song] = []
+    private var packOf: [String: String] = [:]
     private var selected = 0
     /// 곡마다 마지막으로 고른 난이도
     private var chosen: [String: Int] = [:]
@@ -13,6 +17,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     private let background = GradientView()
     private let carousel = UIScrollView()
     private var covers: [UIView] = []
+    private let packLabel = UI.label(size: 11, weight: .heavy, alpha: 0.55, rounded: true)
     private let titleLabel = UI.label(size: 26, weight: .bold, rounded: true)
     private let detailLabel = UI.label(size: 13, alpha: 0.6)
     private let levels = UIStackView()
@@ -25,7 +30,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     private var carouselSize = CGSize.zero
 
     init(songs: [Song]) {
-        self.songs = songs
+        self.allSongs = songs
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -62,20 +67,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         carousel.isPagingEnabled = true
         carousel.showsHorizontalScrollIndicator = false
         carousel.delegate = self
-        covers = songs.map { song in
-            let image = UIImageView(image: BloomArt.cover(for: song, side: coverSide))
-            image.layer.cornerRadius = coverSide / 2
-            image.clipsToBounds = true
-            let holder = UIView()
-            holder.layer.shadowColor = SongTheme.of(song.id).accent.cgColor
-            holder.layer.shadowOpacity = 0.55
-            holder.layer.shadowRadius = 28
-            holder.layer.shadowOffset = .zero
-            holder.addSubview(image)
-            image.frame = CGRect(x: 0, y: 0, width: coverSide, height: coverSide)
-            carousel.addSubview(holder)
-            return holder
-        }
+        loadVisibleSongs()
 
         levels.spacing = 8
         levels.distribution = .fillEqually
@@ -95,10 +87,10 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         let play = UI.button("시작", symbol: "play.fill", style: .primary) { [weak self] in
             self?.openGame(calibrating: false)
         }
-        dots.numberOfPages = songs.count
         dots.isUserInteractionEnabled = false
 
-        let panel = UI.column([titleLabel, detailLabel, dots, levels, record, play], spacing: 12)
+        let panel = UI.column([packLabel, titleLabel, detailLabel, dots, levels, record, play], spacing: 12)
+        panel.setCustomSpacing(2, after: packLabel)
         panel.setCustomSpacing(4, after: titleLabel)
         panel.setCustomSpacing(6, after: detailLabel)
 
@@ -131,6 +123,45 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         refresh(animated: false)
     }
 
+    /// 보이는 곡 목록을 다시 정하고 커버를 새로 깐다. 고르던 곡이 남아 있으면 그대로 둔다.
+    private func loadVisibleSongs() {
+        let current = songs.isEmpty ? nil : songs[selected].id
+        let visible = Pack.visibleSongs(from: allSongs)
+        songs = visible.map(\.song)
+        packOf = Dictionary(uniqueKeysWithValues: visible.map { ($0.song.id, $0.pack) })
+        selected = songs.firstIndex { $0.id == current } ?? 0
+        covers.forEach { $0.removeFromSuperview() }
+        covers = songs.map { song in
+            let image = UIImageView(image: BloomArt.cover(for: song, side: coverSide))
+            image.layer.cornerRadius = coverSide / 2
+            image.clipsToBounds = true
+            let holder = UIView()
+            holder.layer.shadowColor = SongTheme.of(song.id).accent.cgColor
+            holder.layer.shadowOpacity = 0.55
+            holder.layer.shadowRadius = 28
+            holder.layer.shadowOffset = .zero
+            holder.addSubview(image)
+            image.frame = CGRect(x: 0, y: 0, width: coverSide, height: coverSide)
+            carousel.addSubview(holder)
+            return holder
+        }
+        dots.numberOfPages = songs.count
+        carouselSize = .zero      // 다음 레이아웃에서 커버 위치를 다시 잡는다
+        view.setNeedsLayout()
+    }
+
+    /// 설정에서 튜토리얼·베타 곡을 켜고 끄면, 또는 튜토리얼을 다 끝내고 돌아오면 부른다.
+    private func reloadSongs() {
+        let before = songs.map(\.id)
+        loadVisibleSongs()
+        guard songs.map(\.id) != before else { return }
+        refresh(animated: false)
+        if presentedViewController == nil || presentedViewController is SettingsViewController {
+            stopPreview()
+            playPreview()
+        }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard carousel.bounds.size != carouselSize else { return }
@@ -151,7 +182,8 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        // 게임에서 돌아오면 새 기록을 보여준다.
+        // 게임에서 돌아오면 새 기록을 보여준다. 튜토리얼을 다 끝냈으면 목록에서 빠진다.
+        if !songs.isEmpty { reloadSongs() }
         refresh(animated: false)
     }
 
@@ -160,11 +192,12 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
         // 화면 확인용: -autoplay -song want-you -difficulty torment
         if ProcessInfo.processInfo.arguments.contains("-autoplay"), !openedFromLaunchArguments {
             openedFromLaunchArguments = true
+            // 숨겨진 곡(베타·튜토리얼)도 실행 인자로는 바로 연다.
             let id = UserDefaults.standard.string(forKey: "song")
-            selected = songs.firstIndex { $0.id == id } ?? 0
+            let song = allSongs.first { $0.id == id } ?? songs[selected]
             let name = UserDefaults.standard.string(forKey: "difficulty")
-            chosen[songs[selected].id] = songs[selected].charts.firstIndex { $0.difficulty == name } ?? 0
-            openGame(calibrating: false)
+            let level = song.charts.first { $0.difficulty == name } ?? song.charts[0]
+            present(GameViewController.make(song: song, level: level, calibrating: false), animated: true)
             return
         }
         playPreview()
@@ -203,6 +236,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     private func openSettings() {
         let settings = SettingsViewController()
         settings.onMusicVolumeChange = { [weak self] value in self?.preview?.volume = value * 0.75 }
+        settings.onSongsChange = { [weak self] in self?.reloadSongs() }
         if let sheet = settings.sheetPresentationController {
             sheet.detents = [.large()]
             sheet.prefersGrabberVisible = true
@@ -218,6 +252,8 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     private func refresh(animated: Bool) {
         let song = songs[selected]
         background.apply(SongTheme.of(song.id), animated: animated)
+        packLabel.text = packOf[song.id].map { "PACK · \($0)" } ?? ""
+        packLabel.textColor = SongTheme.of(song.id).accent
         titleLabel.text = song.title
         let length = String(format: "%d:%02d", Int(song.duration) / 60, Int(song.duration) % 60)
         detailLabel.text = [song.subtitle, "\(Int(song.bpm.rounded())) BPM", length]
@@ -269,10 +305,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate {
     private func openGame(calibrating: Bool) {
         stopPreview()
         let song = songs[selected]
-        let game = GameViewController(chart: Chart(song: song, level: song.charts[levelIndex]),
-                                      startsInCalibration: calibrating)
-        game.modalPresentationStyle = .fullScreen
-        game.modalTransitionStyle = .crossDissolve
-        present(game, animated: true)
+        present(GameViewController.make(song: song, level: song.charts[levelIndex], calibrating: calibrating),
+                animated: true)
     }
 }

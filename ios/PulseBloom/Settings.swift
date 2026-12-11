@@ -16,6 +16,31 @@ enum Settings {
         set { store.set(newValue, forKey: "autoplay") }
     }
 
+    /// 곡 선택 화면에 튜토리얼 팩을 보일지. 처음엔 보이고, 튜토리얼을 다 끝내면 꺼진다.
+    /// (이 설정이 생기기 전에 이미 다 끝낸 사람은 처음부터 꺼져 있다.)
+    static var showTutorial: Bool {
+        get { store.object(forKey: "showTutorial") as? Bool ?? !Pack.tutorialFinished() }
+        set { store.set(newValue, forKey: "showTutorial") }
+    }
+
+    /// 튜토리얼을 다 끝내서 한 번 자동으로 숨겼는지. 다시 켠 튜토리얼은 또 숨기지 않는다.
+    static var tutorialCompleted: Bool {
+        get { store.object(forKey: "tutorialCompleted") as? Bool ?? Pack.tutorialFinished() }
+        set { store.set(newValue, forKey: "tutorialCompleted") }
+    }
+
+    /// 개발자 베타: 다듬는 중인 곡(ALICE IS)을 연다.
+    static var developerBeta: Bool {
+        get { store.bool(forKey: "developerBeta") }
+        set { store.set(newValue, forKey: "developerBeta") }
+    }
+
+    static func unlockDeveloperBeta(code: String) -> Bool {
+        guard code.trimmingCharacters(in: .whitespaces) == "1846264284" else { return false }
+        developerBeta = true
+        return true
+    }
+
     /// 0...1
     static var effectVolume: Float {
         get { store.object(forKey: "effectVolume") as? Float ?? 0.7 }

@@ -27,7 +27,10 @@ final class GameScene: SKScene {
         var lane = 0
         var state = State.waiting
         var node: SKNode?
+        /// 크라우닝 모드 홀드의 남은 시간 호
         var tail: SKShapeNode?
+        /// 레이닝 모드 홀드 꼬리. 매 프레임 크기만 바꾸면 되도록 늘어나는 스프라이트로 그린다.
+        var bar: SKSpriteNode?
         var touch: AnyHashable?
         var lastTick = 0.0
         /// 크라우닝 모드에서 좁혀지는 링
@@ -61,6 +64,16 @@ final class GameScene: SKScene {
     private var player: SongPlayer?
     private var phase = Phase.idle
     private var notes: [LiveNote] = []
+    /// 아직 안 끝난 첫 노트의 번호. 지나간 노트는 매 프레임 다시 훑지 않는다.
+    private var head = 0
+    /// 화면에 나온 노트 수 (채보는 시간순이라 이 앞까지만 보이거나 눌려 있다)
+    private var spawned = 0
+    /// 화면에 나와 있고 아직 안 끝났을 수 있는 노트
+    private var onScreen: ArraySlice<LiveNote> { notes[head..<max(head, spawned)] }
+    /// 점수판은 프레임마다 한 번만 고친다 (글자를 바꿀 때마다 텍스처를 새로 그리기 때문).
+    private var hudDirty = false
+    /// 프레임 시각이 실제 시각보다 앞선 정도의 평균 (초)
+    private var clockLead = Double.nan
     private var fingers: [AnyHashable: Finger] = [:]
     /// 오토플레이가 인피니트 플라워를 마지막으로 두드린 시각
     private var autoFlowerTap = 0.0
@@ -72,6 +85,7 @@ final class GameScene: SKScene {
     private var autoCalibrationMessage: String?
     /// 결과 화면의 최고 기록 안내. 오토플레이면 nil.
     private var recordMessage: String?
+    private var tutorialMessage: String?
     private var calibration: Calibration?
     /// 보정 화면을 닫으면 돌아갈 곳
     private var phaseBeforeCalibration = Phase.idle
@@ -271,6 +285,7 @@ final class GameScene: SKScene {
         hitErrors = []
         autoCalibrationMessage = nil
         recordMessage = nil
+        tutorialMessage = nil
         fingers = [:]
         autoFlowerTap = 0
         notes = chart.notes.enumerated().map {
@@ -279,6 +294,8 @@ final class GameScene: SKScene {
             let kind = mode == .crowning && $1.type != .hold ? .tap : $1.type
             return LiveNote(note: $1, kind: kind, color: color, number: $0 % 4 + 1)
         }
+        head = 0
+        spawned = 0
         linkNotes()
         updateHUD()
         judgeLabel.removeAllActions()
@@ -335,7 +352,7 @@ final class GameScene: SKScene {
         guard phase == .playing, let player else { return }
         // 일시정지하면 누르고 있던 홀드는 손을 뗀 것으로 처리한다.
         let now = player.songTime()
-        for live in notes where live.state == .held {
+        for live in onScreen where live.state == .held {
             finishHold(live, at: now)
         }
         pausedPosition = player.position()
@@ -391,6 +408,9 @@ final class GameScene: SKScene {
         } else {
             recordMessage = "첫 기록!"
         }
+        if Pack.hideTutorialIfFinished(song: chart.song.id) {
+            tutorialMessage = "튜토리얼 완료! 곡 목록에서 숨겨요 · 설정에서 다시 켤 수 있어요"
+        }
     }
 
     private func applyAutoCalibration() {
@@ -406,7 +426,7 @@ final class GameScene: SKScene {
     private func showResult() {
         phase = .result
         present(ResultOverlay(chart: chart, keeper: keeper,
-                              notices: [recordMessage, autoCalibrationMessage].compactMap { $0 },
+                              notices: [recordMessage, tutorialMessage, autoCalibrationMessage].compactMap { $0 },
                               retry: { [unowned self] in startGame() },
                               calibrate: { [unowned self] in openCalibration() },
                               quit: { [unowned self] in quitGame() }))
@@ -580,7 +600,35 @@ final class GameScene: SKScene {
 
     // MARK: - 매 프레임
 
+    /// 성능 측정 (`-perf` 실행 인자): 5초마다 프레임 간격·update 시간·노드 수를 로그로 남긴다.
+    private let perf = ProcessInfo.processInfo.arguments.contains("-perf")
+    private var perfLast = 0.0, perfWindow = 0.0, perfFrames = 0, perfSlow = 0, perfWorst = 0.0, perfWork = 0.0
+
+    private func perfSample(_ currentTime: TimeInterval, work: Double) {
+        guard perf, phase == .playing else { perfLast = 0; return }
+        if perfLast > 0 {
+            let dt = currentTime - perfLast
+            let target = 1.0 / Double(Settings.preferredFramesPerSecond)
+            perfFrames += 1; perfWindow += dt; perfWork += work
+            perfWorst = max(perfWorst, dt)
+            if dt > target * 1.5 { perfSlow += 1 }
+            if perfWindow >= 5 {
+                NSLog("PERF t=%.0f fps=%.1f slow=%d worst=%.1fms update=%.2fms nodes=%d clock=%.1fms",
+                      player?.position() ?? 0, Double(perfFrames) / perfWindow, perfSlow, perfWorst * 1000,
+                      perfWork / Double(perfFrames) * 1000, playLayer.children.count,
+                      (CACurrentMediaTime() - currentTime) * 1000)
+                perfWindow = 0; perfFrames = 0; perfSlow = 0; perfWorst = 0; perfWork = 0
+            }
+        }
+        perfLast = currentTime
+    }
+
     override func update(_ currentTime: TimeInterval) {
+        let started = perf ? CACurrentMediaTime() : 0
+        defer {
+            if hudDirty { applyHUD() }
+            if perf { perfSample(currentTime, work: CACurrentMediaTime() - started) }
+        }
         if let calibration {
             let now = CACurrentMediaTime()
             if now > calibration.endTime {
@@ -591,16 +639,24 @@ final class GameScene: SKScene {
         guard phase == .playing, let player else { return }
         // 화면은 귀에 들리는 음악에 맞추고, 입력 보정은 판정에만 쓴다.
         // (보정을 화면에도 넣으면 노트가 보정값만큼 음악과 어긋나 보인다.)
-        let now = player.position()
+        // 프레임 시각(currentTime)으로 위치를 잡아, update가 불린 순간의 흔들림이 노트 움직임에 섞이지 않게 한다.
+        // 프레임 시각은 실제 시각보다 20ms쯤 앞서 있어서, 그 평균만큼 빼 기존 화면 싱크를 그대로 둔다.
+        let lead = currentTime - CACurrentMediaTime()
+        clockLead = clockLead.isNaN ? lead : clockLead + (lead - clockLead) * 0.02
+        let now = player.position(at: currentTime - clockLead)
         let judgeNow = now - player.inputOffset
 
-        for live in notes where live.state != .done {
+        while head < notes.count, notes[head].state == .done { head += 1 }
+        for index in head..<notes.count {
+            let live = notes[index]
+            if live.state == .done { continue }
             let note = live.note
             if live.state == .waiting {
                 // 채보는 시간순이라, 아직 안 보일 노트를 만나면 뒤는 볼 필요 없다.
                 // 변속 때문에 시간 대신 화면 거리로 본다.
                 if scroll.distance(note.t) - scroll.distance(now) > chart.approach { break }
                 spawn(live)
+                spawned = index + 1
             }
             if autoplay { autoTouch(live, now: now) }
             if live.state == .visible {
@@ -641,7 +697,7 @@ final class GameScene: SKScene {
             ? chart.captions.first { now >= $0.t0 && now < $0.t1 }?.text ?? ""
             : ""
 
-        if now > chart.duration + 1.2, notes.allSatisfy({ $0.state == .done }) {
+        if now > chart.duration + 1.2, head == notes.count {
             finishGame()
         }
     }
@@ -688,11 +744,15 @@ final class GameScene: SKScene {
         let node = SKNode()
         if live.partner != nil { addPairGlow(to: node, live) }
         if live.kind == .hold {
-            let tail = SKShapeNode()
-            tail.fillColor = (live.partner == nil ? live.color : NoteArt.pairGold).withAlphaComponent(0.45)
-            tail.strokeColor = .clear
-            node.addChild(tail)
-            live.tail = tail
+            let bar = SKSpriteNode(texture: barTexture)
+            bar.anchorPoint = CGPoint(x: 0.5, y: 0)
+            bar.centerRect = CGRect(x: 0, y: 0.25, width: 1, height: 0.5)
+            bar.color = live.partner == nil ? live.color : NoteArt.pairGold
+            bar.colorBlendFactor = 1
+            bar.alpha = 0.45
+            bar.zPosition = -0.1
+            node.addChild(bar)
+            live.bar = bar
         }
         switch live.kind {
         case .tap, .hold:
@@ -867,7 +927,7 @@ final class GameScene: SKScene {
             scanLine.position.y = scanY(now)
             // 다음에 칠 순서대로 원들을 잇는다.
             let path = CGMutablePath()
-            for live in notes where live.state == .visible {
+            for live in onScreen where live.state == .visible {
                 guard let node = live.node else { continue }
                 if path.isEmpty { path.move(to: node.position) } else { path.addLine(to: node.position) }
             }
@@ -877,7 +937,7 @@ final class GameScene: SKScene {
         let active = chart.lineCount(at: now)
         for lane in 0..<GameScene.maxLines {
             let ring = rings[lane]
-            let upcoming = notes.lazy.filter { $0.lane == lane && $0.state != .done }
+            let upcoming = notes[head...].lazy.filter { $0.lane == lane && $0.state != .done }
             let next = upcoming.first
             if lane < active {
                 // 화면에 아직 안 나온 다음 노트 쪽으로도 링은 미리 움직인다.
@@ -946,12 +1006,10 @@ final class GameScene: SKScene {
         let stays = held || (live.kind == .flower && untilHit < 0)
         node.position = CGPoint(x: x(live.note),
                                 y: stays ? lineY : lineY + gap(now, live.note.t))
-        if let tail = live.tail {
+        if let bar = live.bar {
             let end = live.note.t + live.note.dur
             let width = radius * 0.9
-            let height = max(width, held ? max(0, gap(now, end)) : gap(live.note.t, end))
-            tail.path = CGPath(roundedRect: CGRect(x: -width / 2, y: 0, width: width, height: height),
-                               cornerWidth: width / 2, cornerHeight: width / 2, transform: nil)
+            bar.size = CGSize(width: width, height: max(width, held ? max(0, gap(now, end)) : gap(live.note.t, end)))
         }
     }
 
@@ -960,6 +1018,7 @@ final class GameScene: SKScene {
         live.node?.removeFromParent()
         live.node = nil
         live.tail = nil
+        live.bar = nil
         live.approachCircle = nil
         live.countLabel = nil
     }
@@ -1049,20 +1108,42 @@ final class GameScene: SKScene {
 
     /// 판정 순간 퍼지는 테두리. 레이닝은 마름모, 크라우닝은 원.
     private func burst(at point: CGPoint, color: UIColor) {
-        let side = radius * 2
-        let diamond = mode == .raining
-            ? SKShapeNode(rectOf: CGSize(width: side, height: side))
-            : SKShapeNode(circleOfRadius: radius * 1.25)
-        diamond.strokeColor = color
-        diamond.lineWidth = 3
-        diamond.fillColor = .clear
+        // 테두리 모양은 한 번 그려 둔 텍스처를 색만 바꿔 쓴다.
+        let diamond = SKSpriteNode(texture: burstTexture)
+        diamond.color = color
+        diamond.colorBlendFactor = 1
         diamond.position = point
-        diamond.zRotation = .pi / 4
+        diamond.zRotation = mode == .raining ? .pi / 4 : 0
         playLayer.addChild(diamond)
         let grow = SKAction.scale(to: 2.2, duration: 0.35)
         grow.timingMode = .easeOut
         diamond.run(.sequence([.group([grow, .fadeOut(withDuration: 0.35)]), .removeFromParent()]))
     }
+
+    /// 홀드 꼬리: 위아래가 둥근 막대. 가운데만 늘려서 길이를 바꾼다.
+    private lazy var barTexture: SKTexture = {
+        let width = radius * 0.9
+        let size = CGSize(width: width, height: width * 2)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            UIColor.white.setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: width / 2).fill()
+        }
+        return SKTexture(image: image)
+    }()
+
+    /// 판정 테두리: 레이닝은 (45도 돌린) 정사각형, 크라우닝은 원
+    private lazy var burstTexture: SKTexture = {
+        let side = mode == .raining ? radius * 2 : radius * 2.5
+        let size = CGSize(width: side + 4, height: side + 4)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            let rect = CGRect(x: 2, y: 2, width: side, height: side)
+            let path = mode == .raining ? UIBezierPath(rect: rect) : UIBezierPath(ovalIn: rect)
+            path.lineWidth = 3
+            UIColor.white.setStroke()
+            path.stroke()
+        }
+        return SKTexture(image: image)
+    }()
 
     /// 꽃잎은 같은 텍스처를 돌려 써서, 노트가 빽빽한 채보에서도 가볍게 그린다.
     private static let petalTexture: SKTexture = {
@@ -1092,7 +1173,10 @@ final class GameScene: SKScene {
         }
     }
 
-    private func updateHUD() {
+    private func updateHUD() { hudDirty = true }
+
+    private func applyHUD() {
+        hudDirty = false
         scoreLabel.text = String(format: "%07d", keeper.score)
         accuracyLabel.text = String(format: "%.2f%%", keeper.accuracy)
         comboLabel.text = keeper.combo > 1 ? "\(keeper.combo)" : ""
@@ -1152,7 +1236,7 @@ final class GameScene: SKScene {
     private func touchDown(_ id: AnyHashable, at location: CGPoint, time: Double) {
         fingers[id] = Finger(origin: location)
         // 인피니트 플라워가 판정선에 있으면 모든 탭이 꽃으로 간다.
-        if let flower = notes.first(where: {
+        if let flower = onScreen.first(where: {
             $0.state == .visible && $0.kind == .flower
                 && time >= $0.note.t - Judgement.missWindow && time <= $0.note.t + $0.note.dur
         }) {
@@ -1161,7 +1245,7 @@ final class GameScene: SKScene {
         }
         // 레이닝: 화면 어디를 눌러도 타이밍이 가장 가까운 노트를 친다.
         // 크라우닝: 손가락이 그 원 위에 있어야 한다.
-        let target = notes
+        let target = onScreen
             .filter { $0.state == .visible && abs($0.note.t - time) <= Judgement.missWindow }
             .filter {
                 switch $0.kind {
@@ -1192,7 +1276,7 @@ final class GameScene: SKScene {
         let dx = location.x - finger.origin.x
         guard abs(dx) >= 36, abs(dx) > abs(location.y - finger.origin.y) else { return }
         let direction: Note.Direction = dx > 0 ? .right : .left
-        let target = notes
+        let target = onScreen
             .filter {
                 $0.state == .visible && $0.kind == .swipe && ($0.note.dir ?? .right) == direction
                     && abs($0.note.t - time) <= Judgement.missWindow
@@ -1210,7 +1294,7 @@ final class GameScene: SKScene {
     }
 
     private func touchUp(_ id: AnyHashable, time: Double) {
-        for live in notes where live.state == .held && live.touch == id {
+        for live in onScreen where live.state == .held && live.touch == id {
             finishHold(live, at: time)
         }
         fingers[id] = nil

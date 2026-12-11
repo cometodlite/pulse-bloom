@@ -8,6 +8,7 @@
 const $ = id => document.getElementById(id);
 const WEB_DIFFS = ['normal', 'chaotic', 'end', 'torment'];
 const IOS_DIFFS = ['practice', 'special'];
+const EASY = new Set(['practice', 'normal']);
 const DIFF_LEVEL = { practice: 2, normal: 2, chaotic: 6, end: 8, torment: 11, special: 9 };
 const KIND = {
     tap:    { name: '탭',     color: '#5ee0ff' },
@@ -190,8 +191,9 @@ function analyse() {
         if (fingers > 2) out.push({ t: gr.t, level: 'err', text: `손가락 ${fingers}개 필요 (최대 2)`, notes: [...gr.notes, ...held] });
         if (gr.notes.length >= 2) {
             const prev = groups[i - 1];
-            if (prev && prev.notes.length >= 2 && gr.t - prev.t < 1.0) out.push({ t: gr.t, level: 'err', text: '투클릭 연사 (투클릭이 바로 이어짐)', notes: [...prev.notes, ...gr.notes] });
-            else if (lastPair && gr.t - lastPair.t < 1.0) out.push({ t: gr.t, level: 'warn', text: `투클릭 간격 ${(gr.t - lastPair.t).toFixed(2)}초 (1초 미만)`, notes: gr.notes });
+            // 투클릭 연사는 어려운 난이도에선 괜찮고, 쉬운 채보(PRACTICE·NORMAL)에서만 문제다.
+            if (prev && prev.notes.length >= 2 && gr.t - prev.t < 1.0) { if (EASY.has(S.diff)) out.push({ t: gr.t, level: 'err', text: '투클릭 연사 — 쉬운 채보에는 넣지 않기', notes: [...prev.notes, ...gr.notes] }); }
+            else if (EASY.has(S.diff) && lastPair && gr.t - lastPair.t < 1.0) out.push({ t: gr.t, level: 'warn', text: `투클릭 간격 ${(gr.t - lastPair.t).toFixed(2)}초 (1초 미만)`, notes: gr.notes });
             lastPair = gr;
         }
         const prev = groups[i - 1];
@@ -209,7 +211,7 @@ function analyse() {
     issues = out.sort((a, b) => a.t - b.t);
     // 표시
     const box = $('e-issues');
-    box.innerHTML = issues.length ? '' : '<div class="e-ok">문제 없음 ✓ (손가락 2개 이내 · 투클릭 연사 없음)</div>';
+    box.innerHTML = issues.length ? '' : '<div class="e-ok">문제 없음 ✓ (손가락 2개 이내' + (EASY.has(S.diff) ? ' · 투클릭 연사 없음' : '') + ')</div>';
     for (const it of issues.slice(0, 200)) {
         const d = document.createElement('div'); d.className = 'e-issue ' + it.level;
         d.textContent = `${fmtT(it.t)}  ${it.text}`;

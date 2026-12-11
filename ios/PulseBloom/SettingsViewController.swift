@@ -4,6 +4,9 @@ import UIKit
 final class SettingsViewController: UIViewController {
     /// 음악 볼륨이 바뀌면 곡 선택 화면의 미리듣기에도 바로 반영한다.
     var onMusicVolumeChange: (Float) -> Void = { _ in }
+    /// 보이는 곡이 바뀌면 (튜토리얼·개발자 베타) 곡 선택 화면을 다시 그린다.
+    var onSongsChange: () -> Void = {}
+    private let betaStatus = UI.label(size: 12, alpha: 0.5)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -35,6 +38,58 @@ final class SettingsViewController: UIViewController {
         autoSwitch.onTintColor = UIColor(hex: 0xb9a2ff)
         autoSwitch.addAction(UIAction { _ in Settings.autoplay = autoSwitch.isOn }, for: .valueChanged)
 
+        // 곡 목록
+        let tutorialSwitch = UISwitch()
+        tutorialSwitch.isOn = Settings.showTutorial
+        tutorialSwitch.onTintColor = UIColor(hex: 0xb9a2ff)
+        tutorialSwitch.addAction(UIAction { [weak self] _ in
+            Settings.showTutorial = tutorialSwitch.isOn
+            self?.onSongsChange()
+        }, for: .valueChanged)
+
+        // 개발자 베타
+        let codeField = UITextField()
+        codeField.placeholder = "코드"
+        codeField.keyboardType = .numberPad
+        codeField.textColor = .white
+        codeField.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        codeField.layer.cornerRadius = 10
+        codeField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
+        codeField.leftViewMode = .always
+        codeField.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        var enter = UIButton.Configuration.filled()
+        enter.title = "확인"
+        enter.baseBackgroundColor = UIColor(hex: 0xb9a2ff)
+        enter.baseForegroundColor = Theme.ink
+        enter.cornerStyle = .medium
+        let enterButton = UIButton(configuration: enter, primaryAction: UIAction { [weak self] _ in
+            guard let self else { return }
+            if Settings.unlockDeveloperBeta(code: codeField.text ?? "") {
+                codeField.text = ""
+                codeField.resignFirstResponder()
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                onSongsChange()
+            } else {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                betaStatus.text = "코드가 맞지 않아요"
+                betaStatus.textColor = UIColor(hex: 0xff7c93)
+                return
+            }
+            updateBetaStatus()
+        })
+        let codeRow = UIStackView(arrangedSubviews: [codeField, enterButton])
+        codeRow.spacing = 10
+        let lockButton = UI.button("베타 곡 다시 숨기기", style: .secondary) { [weak self] in
+            Settings.developerBeta = false
+            self?.onSongsChange()
+            self?.updateBetaStatus()
+        }
+        betaStatus.textAlignment = .left
+        betaStatus.numberOfLines = 0
+        self.codeRow = codeRow
+        self.lockButton = lockButton
+        updateBetaStatus()
+
         // 프레임
         let rates = Settings.frameRates
         let maximum = UIScreen.main.maximumFramesPerSecond
@@ -58,11 +113,14 @@ final class SettingsViewController: UIViewController {
             title,
             section("효과음", [row("터치 효과음", hitSwitch), row("효과음 크기", effectSlider)]),
             section("음악", [row("음악 크기", musicSlider)]),
+            section("곡 목록", [row("튜토리얼 보이기", tutorialSwitch),
+                               note("튜토리얼은 두 난이도를 다 하면 자동으로 숨겨져요")]),
             section("플레이", [row("자동 플레이", autoSwitch),
                              note("켜면 노트를 자동으로 칩니다. 채보 구경용이라 기록은 저장되지 않아요")]),
             section("프레임", [frames,
                               note("이 기기의 화면은 최대 \(maximum)fps · 무제한은 화면 최대치로 그립니다")]),
             section("채보 크기", [sizes]),
+            section("개발자 베타", [codeRow, lockButton, betaStatus]),
         ], spacing: 22)
         stack.alignment = .fill
 
@@ -89,6 +147,18 @@ final class SettingsViewController: UIViewController {
             done.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
             done.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
         ])
+    }
+
+    private var codeRow: UIView?
+    private var lockButton: UIView?
+
+    private func updateBetaStatus() {
+        let on = Settings.developerBeta
+        codeRow?.isHidden = on
+        lockButton?.isHidden = !on
+        betaStatus.textColor = UIColor.white.withAlphaComponent(0.5)
+        betaStatus.text = on ? "베타 곡이 열렸어요 · ALICE IS — Want You, Cut Your String"
+                             : "코드를 넣으면 다듬는 중인 곡을 미리 플레이할 수 있어요"
     }
 
     private func slider(_ value: Float, changed: @escaping (Float) -> Void) -> UISlider {

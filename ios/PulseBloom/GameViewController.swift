@@ -41,4 +41,11 @@ final class GameViewController: UIViewController {
     }
 
     func interrupt() { scene?.interrupt() }
+
+    static func make(song: Song, level: Difficulty, calibrating: Bool) -> GameViewController {
+        let game = GameViewController(chart: Chart(song: song, level: level), startsInCalibration: calibrating)
+        game.modalPresentationStyle = .fullScreen
+        game.modalTransitionStyle = .crossDissolve
+        return game
+    }
 }
