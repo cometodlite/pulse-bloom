@@ -26,12 +26,16 @@
 index.html              게임 (단일 파일, 빌드 불필요)
 editor.html             채보 에디터 (개발자용 — 키보드로 타이밍 기록 → JSON)
 assets/
-  songs.js              곡 매니페스트 + 채보 데이터
+  songs.js              곡 매니페스트 + 채보 데이터 (songs.json에서 만든 사본)
   missmaster_audio.js   음원 (base64, 곡 선택 시 지연 로드)
   wantyou_audio.js
 source/                 재채보용 원본 (배포에 불필요)
   *.mp3, *_timing.json
 ```
+
+채보 원본은 `ios/PulseBloom/Resources/songs.json` 하나입니다. 에디터(`scripts/editor-server.py`)도
+여기에 저장하고, 웹용 `songs.js`와 `source/charts/`는 `python3 scripts/ios-to-web.py`로 다시 만듭니다.
+`songs.js`를 직접 고치면 다음 동기화 때 덮어써집니다.
 
 음원은 `<script>` 태그로 불러와서 별도 서버 API 없이 정적 호스팅·로컬 파일 모두에서 동작합니다.
 

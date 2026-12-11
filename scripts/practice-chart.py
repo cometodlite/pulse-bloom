@@ -4,17 +4,24 @@
 모든 노트는 음원에서 찾은 실제 소리(보컬 발음·드럼 타격) 위에 놓는다.
 구간마다 채보 종류 하나를 연습하고, 마지막에 전부 섞는다.
 
-    python3 scripts/practice-chart.py && python3 scripts/export-ios.py
+    python3 scripts/practice-chart.py --force   # songs.json 의 miss-master practice 를 새로 만든 것으로 바꾼다
+
+지금 게임의 practice 채보는 에디터에서 손본 것이라 생성기 결과와 다르다. 그래서 --force 없이는 쓰지 않는다.
+
+바뀌기 전 채보는 source/backups/ 에 남는다.
 """
+import datetime
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 AUDIO = ROOT / "ios" / "PulseBloom" / "Resources" / "miss-master.mp3"
-OUT = ROOT / "source" / "ios-charts" / "miss-master_practice.json"
+sys.path.insert(0, str(ROOT / "scripts"))
+from charts_io import IOS_SONGS, ios_chart, put_chart, read_ios, write_ios  # noqa: E402
 BPM, OFFSET = 125.074, 0.206
 
 spec = importlib.util.spec_from_file_location("ai_chart", ROOT / "scripts" / "ai-chart.py")
@@ -204,14 +211,21 @@ def main():
         n["t"] = round(float(n["t"]), 3)
     notes.sort(key=lambda n: n["t"])
     assert notes[-1]["t"] + notes[-1].get("dur", 0) < duration - 0.5
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps({"level": 2, "approach": 1.5, "captions": caps, "lines": LINES, "speeds": SPEEDS,
-                               "objects": notes},
-                              ensure_ascii=False, indent=1), encoding="utf-8")
+    if "--force" not in sys.argv:
+        print(f"{len(notes)}노트 생성함. 손본 practice 채보를 덮어쓰지 않도록 저장은 건너뜀 (--force 로 저장)")
+        return
+    songs = read_ios()
+    old = put_chart(songs, "miss-master", ios_chart("practice", {
+        "level": 2, "approach": 1.5, "captions": caps, "lines": LINES, "speeds": SPEEDS, "objects": notes}))
+    if old is not None:
+        backup = ROOT / "source" / "backups" / f"miss-master_practice_{datetime.datetime.now():%Y%m%d-%H%M%S}.json"
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.write_text(json.dumps(old, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_ios(songs)
     kinds = {}
     for n in notes:
         kinds[n["type"]] = kinds.get(n["type"], 0) + 1
-    print(f"{len(notes)}노트 {kinds} → {OUT}")
+    print(f"{len(notes)}노트 {kinds} → {IOS_SONGS}")
 
 
 if __name__ == "__main__":

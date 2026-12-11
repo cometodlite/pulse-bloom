@@ -6,10 +6,11 @@
 (() => {
 "use strict";
 const $ = id => document.getElementById(id);
-const WEB_DIFFS = ['normal', 'chaotic', 'end', 'torment'];
+// 채보 원본은 iOS songs.json. 웹 songs.js는 저장할 때 서버가 다시 만든다 (scripts/ios-to-web.py).
+const WEB_DIFFS = ['easy', 'normal', 'hard', 'chaotic', 'end', 'torment'];
 const IOS_DIFFS = ['practice', 'special'];
-const EASY = new Set(['practice', 'normal']);
-const DIFF_LEVEL = { practice: 2, normal: 2, chaotic: 6, end: 8, torment: 11, special: 9 };
+const EASY = new Set(['practice', 'easy', 'normal']);
+const DIFF_LEVEL = { practice: 2, easy: 2, normal: 2, hard: 4, chaotic: 6, end: 8, torment: 11, special: 9 };
 const KIND = {
     tap:    { name: '탭',     color: '#5ee0ff' },
     hold:   { name: '홀드',   color: '#b07cff' },
@@ -17,8 +18,10 @@ const KIND = {
     swipe:  { name: '스와이프', color: '#ff8fd0' },
     flower: { name: '플라워', color: '#ff9a5e' },
 };
-const SPECIAL_ONLY = new Set(['swipe', 'flower']);
-const allowsSpecial = d => d === 'special' || d === 'practice';   // practice = 튜토리얼이라 특수 노트도 가르친다
+// 스와이프 사쿠라는 END 이상, 인피니트 플라워는 SPECIAL에만. practice = 튜토리얼이라 둘 다 가르친다.
+const ALLOWED = { swipe: new Set(['end', 'torment', 'special', 'practice']), flower: new Set(['special', 'practice']) };
+const allows = (k, d) => !ALLOWED[k] || ALLOWED[k].has(d);
+const RULE_TEXT = { swipe: '스와이프는 END·TORMENT·SPECIAL(·튜토리얼)에만', flower: '플라워는 SPECIAL(·튜토리얼)에만' };
 const RULER = 24, MAIN = 300, STRIP = 26, H = RULER + MAIN + STRIP * 2 + 4;
 const PAD = 16;   // 노트 영역 위아래 여백
 
@@ -200,9 +203,9 @@ function analyse() {
         if (prev && gr.t - prev.t < 0.06) out.push({ t: gr.t, level: 'warn', text: `거의 겹친 노트 (${Math.round((gr.t - prev.t) * 1000)}ms)`, notes: [...prev.notes, ...gr.notes] });
         if (gr.t + Math.max(...gr.notes.map(n => n.dur || 0)) > dur) out.push({ t: gr.t, level: 'err', text: '곡이 끝난 뒤의 노트', notes: gr.notes });
     }
-    if (!allowsSpecial(S.diff)) {
-        const sp = ns.filter(n => SPECIAL_ONLY.has(n.type));
-        if (sp.length) out.push({ t: sp[0].t, level: 'err', text: `스와이프·플라워 ${sp.length}개 — SPECIAL(·튜토리얼) 난이도에만 둘 수 있음`, notes: sp });
+    for (const k of Object.keys(ALLOWED)) {
+        const sp = ns.filter(n => n.type === k && !allows(k, S.diff));
+        if (sp.length) out.push({ t: sp[0].t, level: 'err', text: `${KIND[k].name} ${sp.length}개 — ${RULE_TEXT[k]} 둘 수 있음`, notes: sp });
     }
     for (const n of ns) {
         if (n.type === 'swipe' && !['left', 'right'].includes(n.dir)) out.push({ t: n.t, level: 'err', text: '스와이프 방향 없음', notes: [n] });
@@ -264,8 +267,8 @@ function fillDiffs() {
     sel.innerHTML = '';
     const ios = S.iosCharts[song.id] || {};
     for (const d of [...WEB_DIFFS, ...IOS_DIFFS]) {
-        const has = song.charts[d] || ios[d];
-        const lv = (song.charts[d] || ios[d])?.level;
+        const has = ios[d] || song.charts[d];
+        const lv = has?.level;
         sel.add(new Option(`${d.toUpperCase()}${has ? ' · Lv' + lv : ' (새로 만들기)'}${IOS_DIFFS.includes(d) ? ' · iOS 전용' : ''}`, d));
     }
     sel.value = song.ladder[song.ladder.length - 1];
@@ -274,7 +277,7 @@ async function load() {
     if (S.dirty && !confirm('저장하지 않은 변경이 있습니다. 버리고 불러올까요?')) return;
     stop();
     const song = SONGS.find(s => s.id === $('e-song').value), diff = $('e-diff').value;
-    const raw = song.charts[diff] || (S.iosCharts[song.id] || {})[diff]
+    const raw = (S.iosCharts[song.id] || {})[diff] || song.charts[diff]
         || { level: DIFF_LEVEL[diff], objects: [] };
     S.song = song; S.diff = diff;
     S.meta = Object.fromEntries(Object.entries(raw).filter(([k]) => !['objects', 'lines', 'speeds'].includes(k)));
@@ -287,8 +290,8 @@ async function load() {
     $('e-approach').value = S.meta.approach ?? '';
     $('e-approach').placeholder = String(song.approach ?? 1.2);
     $('e-bpm').textContent = `BPM ${song.bpm} · 첫 박 ${song.offset}s`;
-    document.querySelectorAll('.e-tool[data-k=swipe], .e-tool[data-k=flower]').forEach(b => b.disabled = !allowsSpecial(diff));
-    if (SPECIAL_ONLY.has(S.tool) && !allowsSpecial(diff)) setTool('tap');
+    document.querySelectorAll('.e-tool[data-k=swipe], .e-tool[data-k=flower]').forEach(b => b.disabled = !allows(b.dataset.k, diff));
+    if (!allows(S.tool, diff)) setTool('tap');
     const draft = localStorage.getItem(draftKey());
     if (draft && draft !== snapshot() && confirm('저장하지 않은 임시 저장본이 있습니다. 불러올까요?')) { restore(draft); S.dirty = true; }
     analyse(); inspector(); status(S.dirty ? '임시 저장본 (저장 안 됨)' : '불러옴', S.dirty ? 'warn' : 'ok');
@@ -414,7 +417,6 @@ cv.addEventListener('mousedown', e => {
     // 새 노트
     push();
     const n = { t: r3(snap(xt(px))), x: r3(yn(py)), type: S.tool, dur: 0 };
-    if (WEB_DIFFS.includes(S.diff)) n.y = 0.5;
     if (n.type === 'hold' || n.type === 'flower') n.dur = r3(Math.max(gridStep(), beat() / 2));
     if (n.type === 'swipe') n.dir = n.x < 0.5 ? 'right' : 'left';
     if (n.type === 'flower') n.count = 8;
@@ -512,7 +514,7 @@ function paste() {
 
 // ── 도구 · 속성 창 ──
 function setTool(k) {
-    if (SPECIAL_ONLY.has(k) && !allowsSpecial(S.diff)) { status('스와이프·플라워는 SPECIAL(·PRACTICE 튜토리얼) 난이도에서만 쓸 수 있어요', 'warn'); return; }
+    if (!allows(k, S.diff)) { status(RULE_TEXT[k] + ' 쓸 수 있어요', 'warn'); return; }
     S.tool = k;
     document.querySelectorAll('.e-tool').forEach(b => b.classList.toggle('sel', b.dataset.k === k));
 }
@@ -532,7 +534,7 @@ function inspector() {
         return;
     }
     const n = [...S.sel][0];
-    const kinds = Object.keys(KIND).filter(k => allowsSpecial(S.diff) || !SPECIAL_ONLY.has(k) || k === n.type);
+    const kinds = Object.keys(KIND).filter(k => allows(k, S.diff) || k === n.type);
     box.innerHTML =
         `종류 <select id="ei-type">${kinds.map(k => `<option value="${k}" ${k === n.type ? 'selected' : ''}>${KIND[k].name}</option>`).join('')}</select>` +
         ` 시각 <input type="number" step="0.001" id="ei-t" value="${n.t}">` +
@@ -558,10 +560,9 @@ function bindField(id, set, rebuild) {
 
 // ── 저장 ──
 function buildChart() {
-    const web = WEB_DIFFS.includes(S.diff);
     const objects = [...S.notes].sort((a, b) => a.t - b.t).map(n => {
-        const o = { ...n, t: r3(n.t - S.offset), x: r3(n.x), type: web && n.type === 'stair' ? 'drag' : n.type };
-        if (web && o.y === undefined) o.y = 0.5;
+        const o = { ...n, t: r3(n.t - S.offset), x: r3(n.x) };
+        delete o.y;
         if (!(o.dur > 0)) delete o.dur; else o.dur = r3(o.dur);
         return o;
     });
@@ -590,10 +591,9 @@ async function save() {
             body: JSON.stringify({ song: S.song.id, difficulty: S.diff, chart }) });
         const res = await r.json();
         if (!r.ok) throw new Error(res.error);
-        if (WEB_DIFFS.includes(S.diff)) { S.song.charts[S.diff] = chart; if (!S.song.ladder.includes(S.diff)) S.song.ladder = WEB_DIFFS.filter(d => S.song.ladder.includes(d) || d === S.diff); }
-        else (S.iosCharts[S.song.id] ||= {})[S.diff] = chart;
+        (S.iosCharts[S.song.id] ||= {})[S.diff] = res.chart || chart;
         S.dirty = false; localStorage.removeItem(draftKey());
-        status(`저장됨 → ${res.where} · iOS 리소스까지 갱신 (앱은 다시 빌드해야 반영)`, 'ok');
+        status(`저장됨 → ${res.where} (앱은 다시 빌드해야 반영)`, 'ok');
         const keep = $('e-diff').value; fillDiffs(); $('e-diff').value = keep;
     } catch (e) { status('저장 실패: ' + e.message, 'err'); }
 }

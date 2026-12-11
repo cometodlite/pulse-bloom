@@ -66,8 +66,8 @@ function saveSettings(){ try{
 
 // ── bloom progress ──
 const BLOOM_MAX    = 1000;
-const BLOOM_FIRST  = {normal:10, chaotic:20, end:30, torment:40, '???':50};
-const BLOOM_REPEAT = {normal:3,  chaotic:5,  end:10, torment:15, '???':20};
+const BLOOM_FIRST  = {easy:5, normal:10, hard:15, chaotic:20, end:30, torment:40, '???':50};
+const BLOOM_REPEAT = {easy:2, normal:3,  hard:4, chaotic:5,  end:10, torment:15, '???':20};
 let progress = {clears:{}, bloom:0, pbs:{}, dailies:{}, achievements:{}, unlocks:{}};
 
 // ── daily / practice / replay / test ──
@@ -136,7 +136,9 @@ let previewFadeGain=null, previewFilter=null;
 
 // ── difficulty meta ──
 const DIFF_META={
+    easy:    ['EASY',    '#5effa0'],
     normal:  ['NORMAL',  '#5effa0'],
+    hard:    ['HARD',    '#4da6ff'],
     chaotic: ['CHAOTIC', '#ffd166'],
     end:     ['END',     '#ff5ea8'],
     torment: ['TORMENT', '#b07cff'],

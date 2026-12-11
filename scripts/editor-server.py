@@ -3,11 +3,9 @@
 
     python3 scripts/editor-server.py        →  http://localhost:5501/editor.html
 
-- 웹 난이도(normal/chaotic/end/torment): assets/songs.js 에 쓴다.
-- iOS 전용 난이도(practice/special): source/ios-charts/<곡>_<난이도>.json 에 쓴다.
-덮어쓰기 전 원본은 source/backups/ 에 시각을 붙여 남기고, 저장 뒤에는
-sync-charts.py --export 와 export-ios.py 를 돌려 편집용 사본과 iOS 리소스까지 맞춘다.
-127.0.0.1 에만 열린다.
+채보 원본은 ios/PulseBloom/Resources/songs.json 이다. 저장하면 그 파일의 해당 난이도를 바꾸고
+(덮어쓰기 전 원본은 source/backups/ 에 시각을 붙여 남긴다), ios-to-web.py 로 웹 songs.js 와
+편집용 사본(source/charts)까지 맞춘다. 127.0.0.1 에만 열린다.
 """
 import datetime
 import http.server
@@ -16,22 +14,20 @@ import pathlib
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-SONGS = ROOT / "assets" / "songs.js"
-IOS = ROOT / "source" / "ios-charts"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from charts_io import ROOT, WEB_ORDER, editor_chart, ios_chart, put_chart, read_ios, write_ios  # noqa: E402
+
 BACKUP = ROOT / "source" / "backups"
-PRE = "window.SONGS="
-WEB = ["normal", "chaotic", "end", "torment"]
-IOS_ONLY = {"practice", "special"}
+DIFFS = set(WEB_ORDER) | {"practice", "special", "rorre"}
 KINDS = {"tap", "hold", "drag", "stair", "swipe", "flower"}
+# 스와이프 사쿠라는 END 이상, 인피니트 플라워는 SPECIAL에만 (practice 는 튜토리얼이라 둘 다 가르친다)
+ALLOWED = {"swipe": {"end", "torment", "special", "practice"}, "flower": {"special", "practice"}}
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 5501
 
 
-def read_songs():
-    return json.loads(SONGS.read_text(encoding="utf-8").removeprefix(PRE).rstrip().removesuffix(";"))
-
-
 def check(chart, difficulty):
+    if difficulty not in DIFFS:
+        raise ValueError(f"알 수 없는 난이도: {difficulty}")
     if not isinstance(chart.get("objects"), list):
         raise ValueError("objects 가 없습니다")
     if not isinstance(chart.get("level"), int):
@@ -39,12 +35,8 @@ def check(chart, difficulty):
     for n in chart["objects"]:
         if n.get("type") not in KINDS or not isinstance(n.get("t"), (int, float)):
             raise ValueError(f"알 수 없는 노트: {n}")
-        if n["type"] in ("swipe", "flower") and difficulty not in IOS_ONLY:
-            raise ValueError("스와이프·플라워는 special(·practice 튜토리얼) 난이도에만 둘 수 있습니다")
-        if difficulty not in IOS_ONLY and n["type"] == "stair":
-            n["type"] = "drag"          # 웹은 같은 노트를 drag 라고 부른다
-        if difficulty in IOS_ONLY and n["type"] == "drag":
-            n["type"] = "stair"
+        if n["type"] in ALLOWED and difficulty not in ALLOWED[n["type"]]:
+            raise ValueError(f"{n['type']} 노트는 {', '.join(sorted(ALLOWED[n['type']]))} 난이도에만 둘 수 있습니다")
 
 
 def backup(name, text):
@@ -55,34 +47,17 @@ def backup(name, text):
 
 def save(song_id, difficulty, chart):
     check(chart, difficulty)
-    if difficulty in IOS_ONLY:
-        path = IOS / f"{song_id}_{difficulty}.json"
-        if path.exists():
-            backup(f"{song_id}_{difficulty}", path.read_text(encoding="utf-8"))
-        IOS.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(chart, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        where = str(path.relative_to(ROOT))
-    elif difficulty in WEB:
-        songs = read_songs()
-        song = next((s for s in songs if s["id"] == song_id), None)
-        if song is None:
-            raise ValueError(f"곡 없음: {song_id}")
-        if difficulty in song["charts"]:
-            backup(f"{song_id}_{difficulty}", json.dumps(song["charts"][difficulty], ensure_ascii=False, indent=1))
-        song["charts"][difficulty] = chart
-        if difficulty not in song["ladder"]:
-            song["ladder"] = [d for d in WEB if d in song["ladder"] or d == difficulty]
-        SONGS.write_text(PRE + json.dumps(songs, ensure_ascii=False, separators=(",", ":")) + ";", encoding="utf-8")
-        where = "assets/songs.js"
-    else:
-        raise ValueError(f"알 수 없는 난이도: {difficulty}")
-    log = []
-    for cmd in (["scripts/sync-charts.py", "--export"], ["scripts/export-ios.py"]):
-        r = subprocess.run([sys.executable, *cmd], cwd=ROOT, capture_output=True, text=True)
-        log.append((r.stdout + r.stderr).strip().splitlines()[-1:] or [""])
-        if r.returncode != 0:
-            raise ValueError(f"{cmd[0]} 실패: {(r.stderr or r.stdout).strip()[-400:]}")
-    return {"ok": True, "where": where, "log": [l[0] for l in log]}
+    songs = read_ios()
+    old = put_chart(songs, song_id, ios_chart(difficulty, chart))
+    if old is not None:
+        backup(f"{song_id}_{difficulty}", json.dumps(old, ensure_ascii=False, indent=1))
+    write_ios(songs)
+    r = subprocess.run([sys.executable, "scripts/ios-to-web.py"], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise ValueError(f"ios-to-web.py 실패: {(r.stderr or r.stdout).strip()[-400:]}")
+    return {"ok": True, "where": "ios/PulseBloom/Resources/songs.json · assets/songs.js",
+            "chart": editor_chart(next(c for s in songs if s["id"] == song_id
+                                               for c in s["charts"] if c["difficulty"] == difficulty)), "log": r.stdout.strip().splitlines()[-1:]}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -102,12 +77,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path == "/api/ios-charts":
-            out = {}
-            for p in sorted(IOS.glob("*.json")):
-                song_id, _, diff = p.stem.rpartition("_")
-                out.setdefault(song_id, {})[diff] = json.loads(p.read_text(encoding="utf-8"))
-            return self.reply(200, out)
+        if self.path == "/api/ios-charts":   # 모든 채보 (원본 songs.json, 에디터 형식)
+            return self.reply(200, {s["id"]: {c["difficulty"]: editor_chart(c) for c in s["charts"]}
+                                    for s in read_ios()})
         return super().do_GET()
 
     def do_POST(self):

@@ -10,3 +10,6 @@ xcuserdata/
 *.xcuserstate
 # listen.py가 만드는 분석 그림 (다시 만들 수 있음)
 reports/listen/
+
+# 파이썬 캐시
+__pycache__/

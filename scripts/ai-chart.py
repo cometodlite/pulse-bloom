@@ -564,7 +564,7 @@ def main():
     ap.add_argument("--instrumental", action="store_true", help="보컬이 있어도 악기 위주로 생성")
     ap.add_argument("--out", type=Path, default=Path("."), help="출력 폴더")
     ap.add_argument("--ios", action="store_true",
-                    help="특수 채보를 넣은 iOS용 파일로 저장 (source/ios-charts/<곡id>_<난이도>.json 으로 옮기면 앱에 추가됨)")
+                    help="특수 채보를 넣은 iOS용 파일로 저장 (source/ios-charts/<곡id>_<난이도>.json 으로 옮기고 export-ios.py 를 돌리면 songs.json 에 그 난이도가 없을 때만 추가됨. 있는 채보는 에디터로 고친다)")
     ap.add_argument("--device", default=None, help="mps / cpu / cuda (기본: 자동)")
     args = ap.parse_args()
     if not args.audio.is_file():

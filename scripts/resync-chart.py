@@ -14,14 +14,16 @@
 """
 import argparse
 import importlib.util
-import json
 from pathlib import Path
+
+import subprocess
+import sys
 
 import librosa
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
-SONGS = ROOT / "assets" / "songs.js"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from charts_io import IOS_SONGS, ROOT, read_ios, write_ios  # noqa: E402
 SR, HOP = 44100, 256            # 시간 해상도 약 5.8ms
 SNAP = 0.06                     # 이 안의 소리로 옮긴다
 FAR = 0.12                      # 소리 없는 곳에 있던 노트는 이만큼까지 찾아본다
@@ -115,32 +117,28 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    text = SONGS.read_text(encoding="utf-8")
-    prefix = "window.SONGS="
-    songs = json.loads(text.removeprefix(prefix).rstrip().removesuffix(";"))
+    songs = read_ios()   # 채보 원본. 노트 시각은 이미 음원 기준 절대 시각이다
     song = next(s for s in songs if s["id"] == args.song)
     audio = ROOT / "ios" / "PulseBloom" / "Resources" / f"{args.song}.mp3"
     sounds, base = sound_times(audio)
 
     for name in args.difficulties:
-        chart = song["charts"][name]
-        offset = chart.get("offset", 0) / 1000
-        # 채보 offset(ms)을 노트 시각에 합쳐서 다룬다.
-        for o in chart["objects"]:
-            o["t"] += offset
-        chart.pop("offset", None)
-        before = sorted({o["t"] for o in chart["objects"]})
-        shift, snapped, far_fixed, count = resync(chart["objects"], sounds, base)
-        after = sorted({o["t"] for o in chart["objects"]})
-        chart["objects"].sort(key=lambda o: o["t"])
+        chart = next(c for c in song["charts"] if c["difficulty"] == name)
+        notes = chart["notes"]
+        before = sorted({o["t"] for o in notes})
+        shift, snapped, far_fixed, count = resync(notes, sounds, base)
+        for o in notes:
+            o["t"] = round(o["t"], 4)
+        after = sorted({o["t"] for o in notes})
+        notes.sort(key=lambda o: o["t"])
         print(f"[{name}] 전체 {shift * 1000:+.0f}ms · 소리에 맞춤 {snapped}/{count} (소리 없던 곳에서 {far_fixed})")
         print("  " + report("보정 전", before, base))
         print("  " + report("보정 후", after, base))
 
     if not args.dry_run:
-        SONGS.write_text(prefix + json.dumps(songs, ensure_ascii=False, separators=(",", ":")) + ";",
-                         encoding="utf-8")
-        print(f"→ {SONGS}")
+        write_ios(songs)
+        print(f"→ {IOS_SONGS}")
+        subprocess.run([sys.executable, "scripts/ios-to-web.py"], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":
