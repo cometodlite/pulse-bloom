@@ -170,7 +170,7 @@ final class GameScene: SKScene {
     }
 
     private func buildScene() {
-        let background = SKSpriteNode(texture: GameScene.gradient(size: size, theme: theme))
+        let background = SKSpriteNode(texture: GameScene.gradient(size: size, theme: theme, seed: chart.song.id))
         background.position = CGPoint(x: size.width / 2, y: size.height / 2)
         background.zPosition = -10
         addChild(background)
@@ -274,10 +274,11 @@ final class GameScene: SKScene {
          captionLabel, progressBar, songName, levelName, pauseButton, playLayer, menuLayer].forEach(addChild)
     }
 
-    /// 배경에서 천천히 떠오르는 빛 방울
+    /// 배경에서 천천히 떠오르는 물감 방울
     private func addDriftingLights() {
         for _ in 0..<9 {
-            let light = SKSpriteNode(texture: GameScene.glowTexture)
+            let light = SKSpriteNode(texture: GameScene.blotTexture)
+            light.zRotation = .random(in: 0...(2 * .pi))
             let side = CGFloat.random(in: 70...220)
             light.size = CGSize(width: side, height: side)
             light.color = theme.accent
@@ -1468,16 +1469,20 @@ final class GameScene: SKScene {
 
     // MARK: - 도우미
 
-    private static func gradient(size: CGSize, theme: SongTheme) -> SKTexture {
-        let image = UIGraphicsImageRenderer(size: size).image { context in
-            let colors = [theme.top.cgColor, theme.bottom.cgColor, theme.bottom.cgColor] as CFArray
-            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                            colors: colors, locations: [0, 0.7, 1]) else { return }
-            context.cgContext.drawLinearGradient(gradient, start: .zero,
-                                                 end: CGPoint(x: 0, y: size.height), options: [])
+    /// 짙은 물감이 번진 밤 종이 배경
+    private static func gradient(size: CGSize, theme: SongTheme, seed: String) -> SKTexture {
+        let wash = Watercolor.nightWash(size: size, theme: theme, seed: seed)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            wash.draw(in: CGRect(origin: .zero, size: size))
+            Watercolor.drawGrain(in: context.cgContext, rect: CGRect(origin: .zero, size: size), dark: false)
         }
         return SKTexture(image: image)
     }
+
+    /// 배경에 떠다니는 물감 방울
+    private static let blotTexture = SKTexture(image: Watercolor.blotImage)
 
     /// 가운데가 밝고 가장자리로 사라지는 둥근 빛
     private static let glowTexture: SKTexture = {

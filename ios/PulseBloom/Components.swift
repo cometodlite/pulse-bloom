@@ -1,29 +1,11 @@
 import UIKit
 
-/// 화면 전체에 깔리는 세로 그라데이션
-final class GradientView: UIView {
-    override class var layerClass: AnyClass { CAGradientLayer.self }
-
-    func apply(_ theme: SongTheme, animated: Bool) {
-        guard let gradient = layer as? CAGradientLayer else { return }
-        let colors = [theme.top.cgColor, theme.bottom.cgColor]
-        if animated {
-            let fade = CABasicAnimation(keyPath: "colors")
-            fade.fromValue = gradient.presentation()?.colors ?? gradient.colors
-            fade.toValue = colors
-            fade.duration = 0.4
-            gradient.add(fade, forKey: "colors")
-        }
-        gradient.colors = colors
-    }
-}
-
 enum UI {
     static func label(_ text: String = "", size: CGFloat, weight: UIFont.Weight = .regular,
-                      color: UIColor = .white, alpha: CGFloat = 1, rounded: Bool = false) -> UILabel {
+                      color: UIColor = Theme.ink, alpha: CGFloat = 1, serif: Bool = false) -> UILabel {
         let label = UILabel()
         label.text = text
-        label.font = font(size: size, weight: weight, rounded: rounded)
+        label.font = font(size: size, weight: weight, serif: serif)
         label.textColor = color.withAlphaComponent(alpha)
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
@@ -31,9 +13,10 @@ enum UI {
         return label
     }
 
-    static func font(size: CGFloat, weight: UIFont.Weight, rounded: Bool = false) -> UIFont {
+    /// serif는 제목·숫자에 쓰는 붓글씨 같은 명조체 (New York)
+    static func font(size: CGFloat, weight: UIFont.Weight, serif: Bool = false) -> UIFont {
         let base = UIFont.systemFont(ofSize: size, weight: weight)
-        guard rounded, let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
+        guard serif, let descriptor = base.fontDescriptor.withDesign(.serif) else { return base }
         return UIFont(descriptor: descriptor, size: size)
     }
 
@@ -41,22 +24,23 @@ enum UI {
 
     static func button(_ title: String, symbol: String? = nil, style: ButtonStyle,
                        action: @escaping () -> Void) -> UIButton {
-        var config: UIButton.Configuration
+        // 버튼은 종이 위에 그은 붓 자국
+        var config: UIButton.Configuration = style == .plain ? .plain() : .filled()
         switch style {
         case .primary:
-            config = .filled()
-            config.baseBackgroundColor = .white
-            config.baseForegroundColor = Theme.ink
+            config.background.image = Watercolor.stroke(color: Theme.ink, seed: title)
+            config.baseForegroundColor = Watercolor.paper
         case .secondary:
-            config = .filled()
-            config.baseBackgroundColor = UIColor.white.withAlphaComponent(0.12)
-            config.baseForegroundColor = .white
+            config.background.image = Watercolor.stroke(color: Theme.ink, opacity: 0.1, seed: title)
+            config.baseForegroundColor = Theme.ink
         case .plain:
-            config = .plain()
-            config.baseForegroundColor = UIColor.white.withAlphaComponent(0.7)
+            config.baseForegroundColor = Theme.ink.withAlphaComponent(0.65)
+        }
+        if style != .plain {
+            config.background.imageContentMode = .scaleToFill
+            config.background.backgroundColor = .clear
         }
         config.title = title
-        config.cornerStyle = .capsule
         if let symbol {
             config.image = UIImage(systemName: symbol)
             config.imagePadding = 8
@@ -65,7 +49,7 @@ enum UI {
         let size: CGFloat = style == .plain ? 14 : 17
         config.titleTextAttributesTransformer = .init { attributes in
             var attributes = attributes
-            attributes.font = UI.font(size: size, weight: .semibold, rounded: true)
+            attributes.font = UI.font(size: size, weight: .semibold, serif: true)
             return attributes
         }
         let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })

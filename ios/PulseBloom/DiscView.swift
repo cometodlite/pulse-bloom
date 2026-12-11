@@ -34,10 +34,13 @@ final class DiscView: UIView {
         self.selected = min(max(selected, 0), max(songs.count - 1, 0))
         super.init(frame: .zero)
 
-        body.backgroundColor = UIColor(hex: 0x0c0a16)
-        body.layer.borderWidth = 2
-        body.layer.shadowOpacity = 0.6
-        body.layer.shadowRadius = 30
+        // 두꺼운 수채화 종이를 오려 만든 둥근 판
+        body.backgroundColor = Watercolor.paperDeep
+        body.layer.borderWidth = 1.5
+        body.layer.shadowColor = Theme.ink.cgColor
+        body.layer.shadowOpacity = 0.18
+        body.layer.shadowRadius = 22
+
         body.layer.shadowOffset = .zero
         body.clipsToBounds = false
         addSubview(body)
@@ -46,13 +49,13 @@ final class DiscView: UIView {
         sheen.type = .conic
         sheen.startPoint = CGPoint(x: 0.5, y: 0.5)
         sheen.endPoint = CGPoint(x: 0.5, y: 0)
-        sheen.colors = [UIColor.white.withAlphaComponent(0.0), UIColor.white.withAlphaComponent(0.09),
+        sheen.colors = [UIColor.white.withAlphaComponent(0.0), UIColor.white.withAlphaComponent(0.22),
                         UIColor.white.withAlphaComponent(0.0), UIColor.white.withAlphaComponent(0.0),
-                        UIColor.white.withAlphaComponent(0.09), UIColor.white.withAlphaComponent(0.0)]
+                        UIColor.white.withAlphaComponent(0.22), UIColor.white.withAlphaComponent(0.0)]
             .map(\.cgColor)
         sheen.locations = [0, 0.12, 0.25, 0.5, 0.62, 0.75]
         grooves.fillColor = UIColor.clear.cgColor
-        grooves.strokeColor = UIColor.white.withAlphaComponent(0.05).cgColor
+        grooves.strokeColor = Theme.ink.withAlphaComponent(0.045).cgColor
         grooves.lineWidth = 1
         rotor.layer.addSublayer(sheen)
         rotor.layer.addSublayer(grooves)
@@ -61,21 +64,21 @@ final class DiscView: UIView {
         rimCovers = songs.map { song in
             let image = UIImageView(image: BloomArt.cover(for: song, side: 120))
             image.clipsToBounds = true
-            image.layer.borderColor = UIColor.white.cgColor
+            image.layer.borderColor = Watercolor.paper.cgColor
             rotor.addSubview(image)
             return image
         }
 
         centerCover.clipsToBounds = true
         centerCover.layer.borderWidth = 3
-        centerCover.layer.borderColor = UIColor.black.withAlphaComponent(0.35).cgColor
+        centerCover.layer.borderColor = Watercolor.paper.cgColor
         addSubview(centerCover)
-        spindle.backgroundColor = UIColor(hex: 0x0c0a16)
+        spindle.backgroundColor = Watercolor.paper
         spindle.layer.borderWidth = 1.5
-        spindle.layer.borderColor = UIColor.white.withAlphaComponent(0.3).cgColor
+        spindle.layer.borderColor = Theme.ink.withAlphaComponent(0.25).cgColor
         addSubview(spindle)
 
-        needle.fillColor = UIColor.white.cgColor
+        needle.fillColor = Theme.ink.cgColor
         layer.addSublayer(needle)
 
         let press = UILongPressGestureRecognizer(target: self, action: #selector(spin(_:)))
@@ -89,6 +92,27 @@ final class DiscView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// 디스크 판에 번진 곡 색
+    private static var washes: [String: UIImage] = [:]
+    private static func wash(for song: Song) -> UIImage {
+        if let image = washes[song.id] { return image }
+        let theme = SongTheme.of(song.id)
+        let side: CGFloat = 360
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let cg = context.cgContext
+            var random = Watercolor.Random(song.id + "disc")
+            Watercolor.paperDeep.setFill()
+            cg.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            Watercolor.blot(center: CGPoint(x: side * 0.35, y: side * 0.3), radius: side * 0.42,
+                            color: theme.accent, in: cg, random: &random, opacity: 0.04)
+            Watercolor.blot(center: CGPoint(x: side * 0.7, y: side * 0.75), radius: side * 0.4,
+                            color: Watercolor.secondPigment(theme), in: cg, random: &random, opacity: 0.025)
+            Watercolor.drawGrain(in: cg, rect: CGRect(x: 0, y: 0, width: side, height: side), dark: true)
+        }
+        washes[song.id] = image
+        return image
+    }
 
     private var discDiameter: CGFloat { max(0, min(bounds.width - 56, bounds.height - 40)) }
     private var discCenter: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY + 10) }
@@ -166,9 +190,9 @@ final class DiscView: UIView {
         guard !songs.isEmpty else { return }
         let song = songs[selected]
         let accent = SongTheme.of(song.id).accent
-        body.layer.borderColor = accent.withAlphaComponent(0.5).cgColor
-        body.layer.shadowColor = accent.cgColor
-        needle.fillColor = accent.cgColor
+        body.layer.borderColor = accent.pigment.withAlphaComponent(0.35).cgColor
+        rotor.layer.contents = Self.wash(for: song).cgImage
+        needle.fillColor = accent.pigment.cgColor
         for (index, cover) in rimCovers.enumerated() {
             cover.layer.borderWidth = index == selected ? 3 : 0
             cover.alpha = index == selected ? 1 : 0.55

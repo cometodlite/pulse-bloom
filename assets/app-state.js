@@ -1,6 +1,6 @@
 "use strict";
 // ════════════════════════════════════════════════════════════
-//  PULSE BLOOM — shared state, constants, utility functions
+//  AQUARELLE — shared state, constants, utility functions
 // ════════════════════════════════════════════════════════════
 
 const cv = document.getElementById('cv');

@@ -1,4 +1,4 @@
-# PULSE BLOOM
+# AQUARELLE
 
 웹 리듬 게임 — *치는 게임이 아니라, 피우는 게임.*
 

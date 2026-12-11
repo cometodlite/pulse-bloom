@@ -1,6 +1,6 @@
 "use strict";
 // ════════════════════════════════════════════════════════════
-//  PULSE BLOOM — progress, achievements, Bloom
+//  AQUARELLE — progress, achievements, Bloom
 // ════════════════════════════════════════════════════════════
 
 function loadProgress(){ try{

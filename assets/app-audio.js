@@ -1,6 +1,6 @@
 "use strict";
 // ════════════════════════════════════════════════════════════
-//  PULSE BLOOM — audio engine (Web Audio API)
+//  AQUARELLE — audio engine (Web Audio API)
 // ════════════════════════════════════════════════════════════
 
 function initAudio(){

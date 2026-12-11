@@ -1,6 +1,6 @@
 "use strict";
 // ════════════════════════════════════════════════════════════
-//  PULSE BLOOM — title screen animation
+//  AQUARELLE — title screen animation
 // ════════════════════════════════════════════════════════════
 
 function resizeTitleCv(){

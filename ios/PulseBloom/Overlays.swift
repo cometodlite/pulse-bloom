@@ -10,9 +10,19 @@ class Overlay: UIView {
     init(wide: Bool = false) {
         self.wide = wide
         super.init(frame: .zero)
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        // 게임 위에 젖은 종이 한 장을 덮는다. 뒤의 화면이 살짝 비친다.
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialLight))
+        let sheet = UIView()
+        sheet.backgroundColor = Watercolor.paper.withAlphaComponent(0.82)
+        let grain = UIView()
+        grain.backgroundColor = UIColor(patternImage: Watercolor.grain(dark: true))
         content.axis = .vertical
         content.spacing = 12
+        for view in [sheet, grain] {
+            blur.contentView.addSubview(view)
+            view.frame = blur.bounds
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        }
         for view in [blur, content] {
             addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -55,7 +65,7 @@ final class PauseOverlay: Overlay {
     init(chart: Chart, wide: Bool = false, resume: @escaping () -> Void, restart: @escaping () -> Void,
          calibrate: @escaping () -> Void, quit: @escaping () -> Void) {
         super.init(wide: wide)
-        let title = UI.label("일시정지", size: 34, weight: .bold, rounded: true)
+        let title = UI.label("일시정지", size: 34, weight: .bold, serif: true)
         let song = UI.label("\(chart.title) · \(chart.level.name)", size: 15, alpha: 0.6)
         content.addArrangedSubview(title)
         content.addArrangedSubview(song)
@@ -87,24 +97,24 @@ final class ResultOverlay: Overlay {
 
         let song = UI.label(chart.title, size: 19, weight: .semibold)
         let level = UI.label("\(chart.level.name) · Lv.\(chart.level.level)", size: 13, weight: .bold,
-                             color: chart.level.color)
-        let grade = UI.label(keeper.grade, size: wide ? 80 : 104, weight: .heavy, color: theme.accent, rounded: true)
+                             color: chart.level.color.pigment)
+        let grade = UI.label(keeper.grade, size: wide ? 80 : 104, weight: .heavy, color: theme.accent.pigment, serif: true)
         let badge = keeper.isAllPerfect ? "ALL PERFECT" : keeper.isFullCombo ? "FULL COMBO" : ""
-        let score = UI.label(keeper.finalScore.formatted(), size: wide ? 38 : 46, weight: .light, rounded: true)
+        let score = UI.label(keeper.finalScore.formatted(), size: wide ? 38 : 46, weight: .light, serif: true)
         [song, level, grade].forEach(content.addArrangedSubview)
         if !badge.isEmpty {
-            content.addArrangedSubview(UI.label(badge, size: 14, weight: .heavy, rounded: true))
+            content.addArrangedSubview(UI.label(badge, size: 14, weight: .heavy, serif: true))
         }
         content.addArrangedSubview(score)
         let bonus = keeper.bonus > 0 ? ["플라워 보너스 +\(keeper.bonus.formatted())"] : []
         for notice in bonus + notices {
-            content.addArrangedSubview(UI.label(notice, size: 14, weight: .medium, color: theme.accent))
+            content.addArrangedSubview(UI.label(notice, size: 14, weight: .medium, color: theme.accent.pigment))
         }
 
         let stats = UI.row([
-            stat("PERFECT", "\(keeper.perfect)", UIColor(hex: 0x5ee0ff)),
-            stat("GOOD", "\(keeper.good)", UIColor(hex: 0xffd166)),
-            stat("MISS", "\(keeper.miss)", UIColor(hex: 0xff5ea8)),
+            stat("PERFECT", "\(keeper.perfect)", UIColor(hex: 0x5ee0ff).pigment),
+            stat("GOOD", "\(keeper.good)", UIColor(hex: 0xffd166).pigment),
+            stat("MISS", "\(keeper.miss)", UIColor(hex: 0xff5ea8).pigment),
         ], spacing: 8)
         let detail = UI.label(String(format: "정확도 %.2f%%  ·  최대 콤보 %d", keeper.accuracy, keeper.maxCombo),
                               size: 13, alpha: 0.6)
@@ -133,12 +143,12 @@ final class ResultOverlay: Overlay {
 
     private func stat(_ name: String, _ value: String, _ color: UIColor) -> UIView {
         let box = UI.column([
-            UI.label(value, size: 24, weight: .semibold, rounded: true),
+            UI.label(value, size: 24, weight: .semibold, serif: true),
             UI.label(name, size: 11, weight: .bold, color: color),
         ], spacing: 2)
         box.isLayoutMarginsRelativeArrangement = true
         box.directionalLayoutMargins = .init(top: 10, leading: 4, bottom: 10, trailing: 4)
-        box.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        box.backgroundColor = Theme.ink.withAlphaComponent(0.05)
         box.layer.cornerRadius = 14
         return box
     }

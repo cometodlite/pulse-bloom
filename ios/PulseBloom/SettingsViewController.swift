@@ -10,10 +10,14 @@ final class SettingsViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(hex: 0x16102a)
-        overrideUserInterfaceStyle = .dark
+        overrideUserInterfaceStyle = .light
+        let paper = PaperView()
+        paper.apply(SongTheme.of(""), seed: "settings", animated: false)
+        paper.frame = view.bounds
+        paper.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(paper)
 
-        let title = UI.label("설정", size: 24, weight: .bold, rounded: true)
+        let title = UI.label("설정", size: 24, weight: .bold, serif: true)
         title.textAlignment = .left
 
         // 효과음
@@ -21,7 +25,7 @@ final class SettingsViewController: UIViewController {
         effectSlider.isEnabled = Settings.hitSound
         let hitSwitch = UISwitch()
         hitSwitch.isOn = Settings.hitSound
-        hitSwitch.onTintColor = UIColor(hex: 0xb9a2ff)
+        hitSwitch.onTintColor = Self.violet
         hitSwitch.addAction(UIAction { _ in
             Settings.hitSound = hitSwitch.isOn
             effectSlider.isEnabled = hitSwitch.isOn
@@ -35,13 +39,13 @@ final class SettingsViewController: UIViewController {
         // 자동 플레이
         let autoSwitch = UISwitch()
         autoSwitch.isOn = Settings.autoplay
-        autoSwitch.onTintColor = UIColor(hex: 0xb9a2ff)
+        autoSwitch.onTintColor = Self.violet
         autoSwitch.addAction(UIAction { _ in Settings.autoplay = autoSwitch.isOn }, for: .valueChanged)
 
         // 곡 목록
         let tutorialSwitch = UISwitch()
         tutorialSwitch.isOn = Settings.showTutorial
-        tutorialSwitch.onTintColor = UIColor(hex: 0xb9a2ff)
+        tutorialSwitch.onTintColor = Self.violet
         tutorialSwitch.addAction(UIAction { [weak self] _ in
             Settings.showTutorial = tutorialSwitch.isOn
             self?.onSongsChange()
@@ -51,16 +55,16 @@ final class SettingsViewController: UIViewController {
         let codeField = UITextField()
         codeField.placeholder = "코드"
         codeField.keyboardType = .numberPad
-        codeField.textColor = .white
-        codeField.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        codeField.textColor = Theme.ink
+        codeField.backgroundColor = Theme.ink.withAlphaComponent(0.06)
         codeField.layer.cornerRadius = 10
         codeField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
         codeField.leftViewMode = .always
         codeField.heightAnchor.constraint(equalToConstant: 40).isActive = true
         var enter = UIButton.Configuration.filled()
         enter.title = "확인"
-        enter.baseBackgroundColor = UIColor(hex: 0xb9a2ff)
-        enter.baseForegroundColor = Theme.ink
+        enter.baseBackgroundColor = Self.violet
+        enter.baseForegroundColor = Watercolor.paper
         enter.cornerStyle = .medium
         let submit = { [weak self] in
             guard let self else { return }
@@ -72,7 +76,7 @@ final class SettingsViewController: UIViewController {
             } else {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 betaStatus.text = "코드가 맞지 않아요"
-                betaStatus.textColor = UIColor(hex: 0xff7c93)
+                betaStatus.textColor = UIColor(hex: 0xff7c93).pigment
                 return
             }
             updateBetaStatus()
@@ -199,7 +203,7 @@ final class SettingsViewController: UIViewController {
         let on = Settings.developerBeta
         codeRow?.isHidden = on
         lockButton?.isHidden = !on
-        betaStatus.textColor = UIColor.white.withAlphaComponent(0.5)
+        betaStatus.textColor = Theme.ink.withAlphaComponent(0.5)
         betaStatus.text = on ? "베타 곡이 열렸어요 · ALICE IS — Want You, Cut Your String"
                              : "코드를 넣으면 다듬는 중인 곡을 미리 플레이할 수 있어요"
     }
@@ -207,7 +211,7 @@ final class SettingsViewController: UIViewController {
     private func slider(_ value: Float, changed: @escaping (Float) -> Void) -> UISlider {
         let slider = UISlider()
         slider.value = value
-        slider.minimumTrackTintColor = UIColor(hex: 0xb9a2ff)
+        slider.minimumTrackTintColor = Self.violet
         slider.addAction(UIAction { _ in changed(slider.value) }, for: .valueChanged)
         slider.widthAnchor.constraint(equalToConstant: 170).isActive = true
         return slider
@@ -221,6 +225,9 @@ final class SettingsViewController: UIViewController {
         row.spacing = 12
         return row
     }
+
+    /// 스위치·슬라이더에 쓰는 보랏빛 물감
+    private static let violet = UIColor(hex: 0x8a6fc9)
 
     /// 만든 사람들
     static let credits: [(name: String, role: String)] = [
@@ -254,7 +261,7 @@ final class SettingsViewController: UIViewController {
         let body = UI.column(items, spacing: 12)
         body.isLayoutMarginsRelativeArrangement = true
         body.directionalLayoutMargins = .init(top: 14, leading: 16, bottom: 14, trailing: 16)
-        body.backgroundColor = UIColor.white.withAlphaComponent(0.07)
+        body.backgroundColor = Watercolor.paper.withAlphaComponent(0.55)
         body.layer.cornerRadius = 16
         return UI.column([header, body], spacing: 8)
     }

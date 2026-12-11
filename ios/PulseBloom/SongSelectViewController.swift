@@ -18,17 +18,17 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
     private var preview: PreviewPlayer?
     private var openedFromLaunchArguments = false
 
-    private let background = GradientView()
+    private let background = PaperView()
     private let carousel = UIScrollView()
     private var discs: [DiscView] = []
-    private let modeLabel = UI.label(size: 12, weight: .heavy, rounded: true)
+    private let modeLabel = UI.label(size: 12, weight: .heavy, serif: true)
     private let modeHint = UI.label(size: 10, weight: .semibold, alpha: 0.45)
-    private let packLabel = UI.label(size: 11, weight: .heavy, alpha: 0.55, rounded: true)
-    private let titleLabel = UI.label(size: 26, weight: .bold, rounded: true)
+    private let packLabel = UI.label(size: 11, weight: .heavy, alpha: 0.55, serif: true)
+    private let titleLabel = UI.label(size: 26, weight: .bold, serif: true)
     private let detailLabel = UI.label(size: 13, alpha: 0.6)
     private let levels = UIStackView()
-    private let gradeLabel = UI.label(size: 30, weight: .heavy, rounded: true)
-    private let scoreLabel = UI.label(size: 20, weight: .medium, rounded: true)
+    private let gradeLabel = UI.label(size: 30, weight: .heavy, serif: true)
+    private let scoreLabel = UI.label(size: 20, weight: .medium, serif: true)
     private let recordCaption = UI.label(size: 11, weight: .semibold, alpha: 0.5)
     private let dots = UIPageControl()
     /// 마지막으로 디스크를 배치한 크기. 스크롤 중에 위치를 되돌리지 않기 위해 기억한다.
@@ -55,14 +55,16 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         super.viewDidLoad()
 
         let wordmark = UILabel()
+        let italic = UI.font(size: 24, weight: .semibold, serif: true).fontDescriptor
+            .withSymbolicTraits([.traitItalic, .traitBold]).map { UIFont(descriptor: $0, size: 24) }
         wordmark.attributedText = NSAttributedString(
-            string: "PULSE BLOOM",
-            attributes: [.kern: 4, .font: UI.font(size: 15, weight: .heavy, rounded: true),
-                         .foregroundColor: UIColor.white])
+            string: "Aquarelle",
+            attributes: [.kern: 1, .font: italic ?? UI.font(size: 24, weight: .semibold, serif: true),
+                         .foregroundColor: Theme.ink])
         var gear = UIButton.Configuration.filled()
         gear.image = UIImage(systemName: "metronome")
-        gear.baseBackgroundColor = UIColor.white.withAlphaComponent(0.12)
-        gear.baseForegroundColor = .white
+        gear.baseBackgroundColor = Theme.ink.withAlphaComponent(0.07)
+        gear.baseForegroundColor = Theme.ink
         gear.cornerStyle = .capsule
         let calibrate = UIButton(configuration: gear, primaryAction: UIAction { [weak self] _ in
             self?.openGame(calibrating: true)
@@ -109,13 +111,15 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         record.alignment = .center
         record.isLayoutMarginsRelativeArrangement = true
         record.directionalLayoutMargins = .init(top: 10, leading: 20, bottom: 10, trailing: 20)
-        record.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        record.backgroundColor = Theme.ink.withAlphaComponent(0.05)
         record.layer.cornerRadius = 18
 
         let play = UI.button("시작", symbol: "play.fill", style: .primary) { [weak self] in
             self?.openGame(calibrating: false)
         }
         dots.isUserInteractionEnabled = false
+        dots.pageIndicatorTintColor = Theme.ink.withAlphaComponent(0.18)
+        dots.currentPageIndicatorTintColor = Theme.ink.withAlphaComponent(0.7)
 
         let panel = UI.column([packLabel, titleLabel, detailLabel, dots, levels, record, play], spacing: 12)
         self.modeBox = modeBox
@@ -307,12 +311,12 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
     private func refresh(animated: Bool) {
         guard !packs.isEmpty else { return }
         let song = currentSong
-        background.apply(SongTheme.of(song.id), animated: animated)
+        background.apply(SongTheme.of(song.id), seed: song.id, animated: animated)
         packLabel.text = "PACK · \(packs[packIndex].name)"
         modeBox?.isHidden = !Settings.developerBeta
         modeLabel.text = "▲  \(mode.title)  ▼"
-        modeLabel.textColor = mode == .flowing ? UIColor(hex: 0x7fe7ff) : .white
-        packLabel.textColor = SongTheme.of(song.id).accent
+        modeLabel.textColor = mode == .flowing ? UIColor(hex: 0x2a8fa8) : Theme.ink
+        packLabel.textColor = SongTheme.of(song.id).accent.pigment
         titleLabel.text = song.title
         let length = String(format: "%d:%02d", Int(song.duration) / 60, Int(song.duration) % 60)
         detailLabel.text = [song.subtitle, "\(Int(song.bpm.rounded())) BPM", length]
@@ -327,8 +331,8 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         let level = song.charts[levelIndex]
         let best = Records().best(song: song.id, difficulty: mode.recordKey(level.difficulty))
         gradeLabel.text = best?.grade ?? "–"
-        gradeLabel.textColor = best == nil ? UIColor.white.withAlphaComponent(0.35)
-                                           : SongTheme.of(song.id).accent
+        gradeLabel.textColor = best == nil ? Theme.ink.withAlphaComponent(0.3)
+                                           : SongTheme.of(song.id).accent.pigment
         recordCaption.text = best?.fullCombo == true ? "최고 기록 · FULL COMBO" : "최고 기록"
         scoreLabel.text = best.map { $0.score.formatted() } ?? "아직 없음"
     }
@@ -339,18 +343,20 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         config.title = "\(level.level)"
         config.subtitle = level.name
         config.titleAlignment = .center
-        config.baseBackgroundColor = isSelected ? level.color : UIColor.white.withAlphaComponent(0.08)
-        config.baseForegroundColor = isSelected ? Theme.ink : level.color
-        config.background.cornerRadius = 16
-        config.cornerStyle = .fixed
+        // 고른 난이도는 그 색 물감을 진하게, 나머지는 옅게 칠한다.
+        config.background.image = Watercolor.stroke(color: level.color.mixed(with: Theme.ink, 0.12),
+                                                    opacity: isSelected ? 0.75 : 0.22, seed: level.difficulty)
+        config.background.imageContentMode = .scaleToFill
+        config.background.backgroundColor = .clear
+        config.baseForegroundColor = isSelected ? Theme.ink : Theme.ink.withAlphaComponent(0.55)
         config.titleTextAttributesTransformer = .init { attributes in
             var attributes = attributes
-            attributes.font = UI.font(size: 20, weight: .heavy, rounded: true)
+            attributes.font = UI.font(size: 20, weight: .heavy, serif: true)
             return attributes
         }
         config.subtitleTextAttributesTransformer = .init { attributes in
             var attributes = attributes
-            attributes.font = UI.font(size: 10, weight: .bold, rounded: true)
+            attributes.font = UI.font(size: 10, weight: .bold, serif: true)
             return attributes
         }
         return UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in

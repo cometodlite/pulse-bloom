@@ -1,6 +1,6 @@
 "use strict";
 // ════════════════════════════════════════════════════════════
-//  PULSE BLOOM — UI wiring, song select, settings, init
+//  AQUARELLE — UI wiring, song select, settings, init
 // ════════════════════════════════════════════════════════════
 
 // ── song card helpers ──

@@ -1,7 +1,7 @@
 import UIKit
 
 enum Theme {
-    static let ink = UIColor(hex: 0x1a1230)
+    static let ink = UIColor(hex: 0x2a2238)
 }
 
 /// 곡마다 다른 색. 곡 선택, 플레이, 결과 화면이 함께 쓴다.
@@ -28,50 +28,53 @@ struct SongTheme {
     }
 }
 
-/// 곡 커버. 이미지 파일 없이 곡의 색과 BPM으로 꽃을 그린다.
+/// 곡 커버. 이미지 파일 없이 곡의 색과 BPM으로 수채화 꽃을 그린다.
 enum BloomArt {
+    private static var cache: [String: UIImage] = [:]
+
     static func cover(for song: Song, side: CGFloat) -> UIImage {
+        let key = "\(song.id)-\(Int(side))"
+        if let image = cache[key] { return image }
         let theme = SongTheme.of(song.id)
         let petals = 5 + Int(song.bpm) % 6
         let size = CGSize(width: side, height: side)
-        return UIGraphicsImageRenderer(size: size).image { context in
+        let image = UIGraphicsImageRenderer(size: size).image { context in
             let cg = context.cgContext
             let center = CGPoint(x: side / 2, y: side / 2)
-            let space = CGColorSpaceCreateDeviceRGB()
-            let colors = [theme.accent.cgColor, theme.top.cgColor, theme.bottom.cgColor] as CFArray
-            if let gradient = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.55, 1]) {
-                cg.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
-                                      endCenter: center, endRadius: side * 0.75,
-                                      options: .drawsAfterEndLocation)
-            }
-            // 바깥에서 안으로 갈수록 작고 밝아지는 꽃잎 세 겹
-            for (layer, length) in [0.46, 0.34, 0.22].enumerated() {
+            var random = Watercolor.Random(song.id)
+            Watercolor.paper.setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            // 바탕 번짐: 곡의 짙은 색 위에 밝은 색
+            Watercolor.blot(center: center, radius: side * 0.5, color: theme.top, in: cg, random: &random,
+                            layers: 18, opacity: 0.05)
+            Watercolor.blot(center: CGPoint(x: side * 0.4, y: side * 0.38), radius: side * 0.32,
+                            color: theme.accent, in: cg, random: &random, layers: 16, opacity: 0.07)
+            // 꽃잎 두 겹. 한 장씩 따로 번지게 칠한다.
+            for (layer, length) in [0.44, 0.28].enumerated() {
+                let color = layer == 0 ? theme.accent : theme.accent.mixed(with: theme.top, 0.45)
                 for index in 0..<petals {
-                    cg.saveGState()
-                    cg.translateBy(x: center.x, y: center.y)
-                    cg.rotate(by: (CGFloat(index) + CGFloat(layer) * 0.5) * 2 * .pi / CGFloat(petals))
+                    let turn = (CGFloat(index) + CGFloat(layer) * 0.5) * 2 * .pi / CGFloat(petals)
                     let reach = side * length
-                    let path = UIBezierPath()
-                    path.move(to: .zero)
-                    path.addQuadCurve(to: CGPoint(x: 0, y: -reach),
-                                      controlPoint: CGPoint(x: reach * 0.55, y: -reach * 0.6))
-                    path.addQuadCurve(to: .zero,
-                                      controlPoint: CGPoint(x: -reach * 0.55, y: -reach * 0.6))
-                    UIColor.white.withAlphaComponent(0.09 + CGFloat(layer) * 0.07).setFill()
-                    path.fill()
-                    UIColor.white.withAlphaComponent(0.35).setStroke()
-                    path.lineWidth = 1
-                    path.stroke()
-                    cg.restoreGState()
+                    // 꽃잎 모양 다각형 (아래가 꽃 가운데)
+                    let outline: [CGPoint] = [
+                        (0, 0), (0.28, -0.3), (0.3, -0.62), (0.14, -0.92), (0, -1),
+                        (-0.14, -0.92), (-0.3, -0.62), (-0.28, -0.3),
+                    ].map { x, y in
+                        let px = x * reach, py = y * reach
+                        return CGPoint(x: center.x + px * cos(turn) - py * sin(turn),
+                                       y: center.y + px * sin(turn) + py * cos(turn))
+                    }
+                    Watercolor.paint(outline, color: color, in: cg, random: &random,
+                                     layers: 7, opacity: 0.1, spread: 0.18)
                 }
             }
-            UIColor.white.setFill()
-            cg.fillEllipse(in: CGRect(x: center.x - side * 0.025, y: center.y - side * 0.025,
-                                      width: side * 0.05, height: side * 0.05))
-            UIColor.white.withAlphaComponent(0.25).setStroke()
-            cg.setLineWidth(1)
-            cg.strokeEllipse(in: CGRect(origin: .zero, size: size).insetBy(dx: side * 0.04, dy: side * 0.04))
+            theme.top.mixed(with: Theme.ink, 0.4).withAlphaComponent(0.75).setFill()
+            Watercolor.blot(center: center, radius: side * 0.045, color: theme.top.mixed(with: Theme.ink, 0.4),
+                            in: cg, random: &random, layers: 8, opacity: 0.25, edge: false)
+            Watercolor.drawGrain(in: cg, rect: CGRect(origin: .zero, size: size), dark: true)
         }
+        cache[key] = image
+        return image
     }
 }
 

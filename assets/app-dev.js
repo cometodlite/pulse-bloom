@@ -1,6 +1,6 @@
 "use strict";
 // ════════════════════════════════════════════════════════════
-//  PULSE BLOOM — dev utilities + auto-update + editor test
+//  AQUARELLE — dev utilities + auto-update + editor test
 // ════════════════════════════════════════════════════════════
 
 window.PBDEV = {

@@ -1,6 +1,6 @@
 "use strict";
 // ════════════════════════════════════════════════════════════
-//  PULSE BLOOM — game logic, input, scoring, rendering
+//  AQUARELLE — game logic, input, scoring, rendering
 // ════════════════════════════════════════════════════════════
 
 function initSongs(){
