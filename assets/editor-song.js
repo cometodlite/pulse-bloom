@@ -8,9 +8,9 @@
 const $ = id => document.getElementById(id);
 // 채보 원본은 iOS songs.json. 웹 songs.js는 저장할 때 서버가 다시 만든다 (scripts/ios-to-web.py).
 const WEB_DIFFS = ['easy', 'normal', 'hard', 'chaotic', 'end', 'torment'];
-const IOS_DIFFS = ['practice', 'special'];
+const IOS_DIFFS = ['practice', 'special', 'rorre'];
 const EASY = new Set(['practice', 'easy', 'normal']);
-const DIFF_LEVEL = { practice: 2, easy: 2, normal: 2, hard: 4, chaotic: 6, end: 8, torment: 11, special: 9 };
+const DIFF_LEVEL = { practice: 2, easy: 2, normal: 2, hard: 4, chaotic: 6, end: 8, torment: 11, special: 9, rorre: 12 };
 const KIND = {
     tap:    { name: '탭',     color: '#5ee0ff' },
     hold:   { name: '홀드',   color: '#b07cff' },
@@ -19,9 +19,9 @@ const KIND = {
     flower: { name: '플라워', color: '#ff9a5e' },
 };
 // 스와이프 사쿠라는 END 이상, 인피니트 플라워는 SPECIAL에만. practice = 튜토리얼이라 둘 다 가르친다.
-const ALLOWED = { swipe: new Set(['end', 'torment', 'special', 'practice']), flower: new Set(['special', 'practice']) };
+const ALLOWED = { swipe: new Set(['end', 'torment', 'special', 'rorre', 'practice']), flower: new Set(['special', 'practice']) };
 const allows = (k, d) => !ALLOWED[k] || ALLOWED[k].has(d);
-const RULE_TEXT = { swipe: '스와이프는 END·TORMENT·SPECIAL(·튜토리얼)에만', flower: '플라워는 SPECIAL(·튜토리얼)에만' };
+const RULE_TEXT = { swipe: '스와이프는 END·TORMENT·SPECIAL·RORRE(·튜토리얼)에만', flower: '플라워는 SPECIAL(·튜토리얼)에만' };
 const RULER = 24, MAIN = 300, STRIP = 26, H = RULER + MAIN + STRIP * 2 + 4;
 const PAD = 16;   // 노트 영역 위아래 여백
 
@@ -177,8 +177,10 @@ function drawStrip(list, y, label, fmt, col) {
 
 // ── 검사 ──
 let issues = [];
+// 손가락은 동시에 2개까지. RORRE만 3개 동시 노트를 예외로 허용한다.
+const maxFingers = d => d === 'rorre' ? 3 : 2;
 function analyse() {
-    const out = [];
+    const out = [], limit = maxFingers(S.diff);
     const ns = [...S.notes].sort((a, b) => a.t - b.t);
     const groups = [];
     for (const n of ns) {
@@ -191,7 +193,7 @@ function analyse() {
         const gr = groups[i];
         const held = ns.filter(h => h.dur > 0 && (h.type === 'hold' || h.type === 'flower') && h.t < gr.t - 0.03 && h.t + h.dur > gr.t);
         const fingers = gr.notes.length + held.reduce((s, h) => s + (h.type === 'flower' ? 2 : 1), 0);
-        if (fingers > 2) out.push({ t: gr.t, level: 'err', text: `손가락 ${fingers}개 필요 (최대 2)`, notes: [...gr.notes, ...held] });
+        if (fingers > limit) out.push({ t: gr.t, level: 'err', text: `손가락 ${fingers}개 필요 (최대 ${limit})`, notes: [...gr.notes, ...held] });
         if (gr.notes.length >= 2) {
             const prev = groups[i - 1];
             // 투클릭 연사는 어려운 난이도에선 괜찮고, 쉬운 채보(PRACTICE·NORMAL)에서만 문제다.
@@ -214,7 +216,7 @@ function analyse() {
     issues = out.sort((a, b) => a.t - b.t);
     // 표시
     const box = $('e-issues');
-    box.innerHTML = issues.length ? '' : '<div class="e-ok">문제 없음 ✓ (손가락 2개 이내' + (EASY.has(S.diff) ? ' · 투클릭 연사 없음' : '') + ')</div>';
+    box.innerHTML = issues.length ? '' : `<div class="e-ok">문제 없음 ✓ (손가락 ${limit}개 이내` + (EASY.has(S.diff) ? ' · 투클릭 연사 없음' : '') + ')</div>';
     for (const it of issues.slice(0, 200)) {
         const d = document.createElement('div'); d.className = 'e-issue ' + it.level;
         d.textContent = `${fmtT(it.t)}  ${it.text}`;

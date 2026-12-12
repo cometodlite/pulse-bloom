@@ -21,7 +21,7 @@ BACKUP = ROOT / "source" / "backups"
 DIFFS = set(WEB_ORDER) | {"practice", "special", "rorre"}
 KINDS = {"tap", "hold", "drag", "stair", "swipe", "flower"}
 # 스와이프 사쿠라는 END 이상, 인피니트 플라워는 SPECIAL에만 (practice 는 튜토리얼이라 둘 다 가르친다)
-ALLOWED = {"swipe": {"end", "torment", "special", "practice"}, "flower": {"special", "practice"}}
+ALLOWED = {"swipe": {"end", "torment", "special", "rorre", "practice"}, "flower": {"special", "practice"}}
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 5501
 
 
