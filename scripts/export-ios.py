@@ -17,7 +17,7 @@ from charts_io import IOS_SONGS, ROOT, ios_chart, read_web, write_ios
 
 OUT = IOS_SONGS.parent
 # assets/app-state.js 의 PREVIEW_STARTS
-PREVIEW_STARTS = {"miss-master": 46, "want-you": 125, "cut-your-string": 53, "dear-to-my-love": 65.4, "why-we-still-live": 20.5, "0click": 116}
+PREVIEW_STARTS = {"miss-master": 46, "want-you": 125, "cut-your-string": 53, "dear-to-my-love": 65.4, "why-we-still-live": 20.5, "0click": 116, "wannacry": 68.42, "0day": 132.34}
 KINDS = {"tap", "hold", "stair", "swipe", "flower"}
 EXTRA = ROOT / "source" / "ios-charts"
 

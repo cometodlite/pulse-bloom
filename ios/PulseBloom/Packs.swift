@@ -9,7 +9,7 @@ struct Pack {
     static let all: [Pack] = [
         // 튜토리얼은 처음 켰을 때만 보이고, 두 난이도를 다 하면 숨는다 (설정에서 다시 켤 수 있다).
         Pack(name: "TUTORIAL", songIDs: ["miss-master"], isVisible: { Settings.showTutorial }),
-        Pack(name: "BEGIN", songIDs: ["why-we-still-live", "dear-to-my-love", "0click"], isVisible: { true }),
+        Pack(name: "BEGIN", songIDs: ["why-we-still-live", "dear-to-my-love", "0click", "wannacry", "0day"], isVisible: { true }),
         // 아직 다듬는 중이라 설정 > 개발자 베타 코드로만 연다.
         Pack(name: "ALICE IS · BETA", songIDs: ["want-you", "cut-your-string"],
              isVisible: { Settings.developerBeta }),

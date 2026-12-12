@@ -23,6 +23,8 @@ struct SongTheme {
         case "why-we-still-live": SongTheme(0x6b3f1c, 0x140b08, 0xffc46b)
         case "dear-to-my-love": SongTheme(0x1b5644, 0x06120f, 0x7dffc0)
         case "0click": SongTheme(0x22305e, 0x070a18, 0xff8a5c)
+        case "wannacry": SongTheme(0x6e1f2d, 0x13060a, 0xff5a6e)
+        case "0day": SongTheme(0x3a1c71, 0x090616, 0x4df0ff)
         default: SongTheme(0x3d2c74, 0x0e0922, 0xb9a2ff)
         }
     }
