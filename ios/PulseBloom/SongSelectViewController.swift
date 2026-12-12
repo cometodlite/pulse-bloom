@@ -298,7 +298,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // 화면 확인용: -autoplay -song want-you -difficulty torment
+        // 화면 확인용: -autoplay -song dear-to-my-love -difficulty torment
         if ProcessInfo.processInfo.arguments.contains("-autoplay"), !openedFromLaunchArguments {
             openedFromLaunchArguments = true
             // 숨겨진 곡(베타·튜토리얼)도 실행 인자로는 바로 연다.

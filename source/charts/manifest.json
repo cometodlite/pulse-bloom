@@ -1332,6 +1332,126 @@
                 "t": 194.548,
                 "speed": 0.82
               }
+            ],
+            "gimmicks": [
+              {
+                "t": 14.1,
+                "type": "camera",
+                "dur": 1.62,
+                "zoom": 1.06,
+                "ease": "in"
+              },
+              {
+                "t": 15.72,
+                "type": "camera",
+                "dur": 0.5,
+                "zoom": 1.0,
+                "angle": 3,
+                "ease": "out"
+              },
+              {
+                "t": 26.71,
+                "type": "camera",
+                "dur": 1.6,
+                "zoom": 0.96,
+                "angle": 0,
+                "x": 0,
+                "y": 0,
+                "ease": "smooth"
+              },
+              {
+                "t": 39.25,
+                "type": "camera",
+                "dur": 3.14,
+                "zoom": 1.12,
+                "ease": "in"
+              },
+              {
+                "t": 42.39,
+                "type": "camera",
+                "dur": 0.4,
+                "zoom": 1.05,
+                "angle": -5,
+                "ease": "out"
+              },
+              {
+                "t": 54.94,
+                "type": "camera",
+                "dur": 0.45,
+                "zoom": 1.08,
+                "angle": 5,
+                "ease": "out"
+              },
+              {
+                "t": 76.9,
+                "type": "camera",
+                "dur": 0.5,
+                "zoom": 1.12,
+                "angle": 0,
+                "x": 0,
+                "y": 0,
+                "ease": "out"
+              },
+              {
+                "t": 103.57,
+                "type": "camera",
+                "dur": 3.14,
+                "zoom": 0.95,
+                "angle": 0,
+                "x": 0,
+                "y": 0,
+                "ease": "smooth"
+              },
+              {
+                "t": 116.12,
+                "type": "camera",
+                "dur": 0.6,
+                "zoom": 1.02,
+                "angle": -4,
+                "ease": "out"
+              },
+              {
+                "t": 139.64,
+                "type": "camera",
+                "dur": 3.14,
+                "zoom": 1.12,
+                "angle": 0,
+                "ease": "in"
+              },
+              {
+                "t": 142.78,
+                "type": "camera",
+                "dur": 0.4,
+                "zoom": 1.08,
+                "angle": 6,
+                "ease": "out"
+              },
+              {
+                "t": 164.74,
+                "type": "camera",
+                "dur": 0.45,
+                "zoom": 1.15,
+                "angle": -6,
+                "ease": "out"
+              },
+              {
+                "t": 179.0,
+                "type": "camera",
+                "dur": 1.6,
+                "zoom": 1.1,
+                "angle": 0,
+                "ease": "smooth"
+              },
+              {
+                "t": 194.55,
+                "type": "camera",
+                "dur": 1.8,
+                "zoom": 1,
+                "angle": 0,
+                "x": 0,
+                "y": 0,
+                "ease": "smooth"
+              }
             ]
           }
         }

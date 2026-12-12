@@ -17,7 +17,9 @@ from charts_io import IOS_SONGS, ROOT, ios_chart, read_web, write_ios
 
 OUT = IOS_SONGS.parent
 # assets/app-state.js 의 PREVIEW_STARTS
-PREVIEW_STARTS = {"miss-master": 46, "want-you": 125, "cut-your-string": 53, "dear-to-my-love": 65.4, "why-we-still-live": 20.5, "0click": 116, "wannacry": 68.42, "0day": 132.34, "blue-shiny": 75.89, "lunatic-dive": 142.14, "unfold-the-mind-leaf": 128.03}
+PREVIEW_STARTS = {"miss-master": 46, "dear-to-my-love": 65.4, "why-we-still-live": 20.5, "blue-shiny": 75.89, "lunatic-dive": 142.14, "unfold-the-mind-leaf": 128.03}
+# 웹에만 있는 곡. iOS에서는 2026-12-13에 뺐으니 다시 넣지 않는다.
+WEB_ONLY = {"want-you", "cut-your-string", "0click", "wannacry", "0day"}
 KINDS = {"tap", "hold", "stair", "swipe", "flower"}
 EXTRA = ROOT / "source" / "ios-charts"
 
@@ -39,6 +41,8 @@ def main():
     result = []
     for song in read_web():
         song_id = song["id"]
+        if song_id in WEB_ONLY:
+            continue
         script = ROOT / "assets" / (song_id.replace("-", "") + "_audio.js")
         encoded = re.search(r"\['%s'\]\s*=\s*['\"]([^'\"]+)" % re.escape(song_id),
                             script.read_text()).group(1)

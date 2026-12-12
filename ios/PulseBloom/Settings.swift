@@ -29,7 +29,7 @@ enum Settings {
         set { store.set(newValue, forKey: "tutorialCompleted") }
     }
 
-    /// 개발자 베타: 다듬는 중인 곡(ALICE IS)을 연다.
+    /// 개발자 베타: 다듬는 중인 기능(FLOWING 모드)을 연다.
     static var developerBeta: Bool {
         get { store.bool(forKey: "developerBeta") }
         set { store.set(newValue, forKey: "developerBeta") }

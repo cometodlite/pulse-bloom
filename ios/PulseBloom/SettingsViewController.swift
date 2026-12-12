@@ -93,7 +93,7 @@ final class SettingsViewController: UIViewController {
         codeField.addAction(UIAction { [weak self] _ in self?.revealCodeField() }, for: .editingDidBegin)
         let codeRow = UIStackView(arrangedSubviews: [codeField, enterButton])
         codeRow.spacing = 10
-        let lockButton = UI.button("베타 곡 다시 숨기기", style: .secondary) { [weak self] in
+        let lockButton = UI.button("베타 기능 다시 숨기기", style: .secondary) { [weak self] in
             Settings.developerBeta = false
             self?.onSongsChange()
             self?.updateBetaStatus()
@@ -213,8 +213,8 @@ final class SettingsViewController: UIViewController {
         codeRow?.isHidden = on
         lockButton?.isHidden = !on
         betaStatus.textColor = Theme.ink.withAlphaComponent(0.5)
-        betaStatus.text = on ? "베타 곡이 열렸어요 · ALICE IS — Want You, Cut Your String"
-                             : "코드를 넣으면 다듬는 중인 곡을 미리 플레이할 수 있어요"
+        betaStatus.text = on ? "베타 기능이 열렸어요 · 곡 선택 화면의 FLOWING 모드"
+                             : "코드를 넣으면 다듬는 중인 기능을 미리 써 볼 수 있어요"
     }
 
     private func slider(_ value: Float, changed: @escaping (Float) -> Void) -> UISlider {

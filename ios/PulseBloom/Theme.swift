@@ -18,13 +18,8 @@ struct SongTheme {
 
     static func of(_ songID: String) -> SongTheme {
         switch songID {
-        case "want-you": SongTheme(0x6e1c4a, 0x12071a, 0xff6fae)
-        case "cut-your-string": SongTheme(0x0f4a5e, 0x050f18, 0x5ee0ff)
         case "why-we-still-live": SongTheme(0x6b3f1c, 0x140b08, 0xffc46b)
         case "dear-to-my-love": SongTheme(0x1b5644, 0x06120f, 0x7dffc0)
-        case "0click": SongTheme(0x22305e, 0x070a18, 0xff8a5c)
-        case "wannacry": SongTheme(0x6e1f2d, 0x13060a, 0xff5a6e)
-        case "0day": SongTheme(0x3a1c71, 0x090616, 0x4df0ff)
         case "blue-shiny": SongTheme(0x164e78, 0x061224, 0x6ce5ff)
         case "lunatic-dive": SongTheme(0x2a1459, 0x070414, 0x56d8ff)
         case "unfold-the-mind-leaf": SongTheme(0x1b5c3e, 0x06140d, 0x7effb2)
