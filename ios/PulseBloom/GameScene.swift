@@ -22,6 +22,8 @@ final class GameScene: SKScene {
         var nextStair: Note?
         /// 스테어 홀드에서 이 계단을 감싸고 있는 홀드
         weak var parentHold: LiveNote?
+        /// 홀드 꼬리 판정 (홀드가 끝난 뒤에만 있다)
+        var tailJudgement: Judgement?
         /// 홀드와 첫 계단 칸 사이의 연결 띠 (홀드를 잡으면 숨긴다)
         var stairBand: SKShapeNode?
         /// 다음 계단까지의 띠·짝과 잇는 선. 궤적이 휠 때 매 프레임 다시 그린다.
@@ -115,7 +117,7 @@ final class GameScene: SKScene {
 
     private let playLayer = SKNode()
     /// 노트를 쳤을 때의 이펙트. 노트보다 아래에 그린다.
-    private lazy var effects = NoteEffects(radius: radius, sparse: chart.approach < 1, flat: mode == .flowing)
+    private lazy var effects = NoteEffects(radius: radius, theme: theme.accent, sparse: chart.approach < 1, flat: mode == .flowing)
     private var lastFrame = 0.0
     /// 금빛 선을 이으려고 기억해 두는, 짝이 있는 노트를 마지막으로 친 시각과 자리
     private var lastPairHit: (time: Double, point: CGPoint)?
@@ -823,6 +825,10 @@ final class GameScene: SKScene {
                     && (live.parentHold?.state == .held || fingers.values.contains(where: { !$0.holding })):
                     // 계단 탭은 누르고 있거나, 스테어 홀드의 부모 홀드를 잡고 있으면 처리된다.
                     hit(live, error: 0, touch: nil)
+                case .stair where judgeNow >= note.t && releasedTail(before: live) != nil:
+                    // 홀드 끝에 놓인 계단은 홀드를 떼는 동작과 겹친다. 조금 일찍 떼도 꼬리와 같은 판정을 준다.
+                    judge(releasedTail(before: live) ?? .miss, live)
+                    remove(live)
                 case .flow where judgeNow >= note.t - 0.06 && judgeNow <= note.t + Judgement.missWindow
                     && fingers.values.contains(where: { abs($0.at.x - x(note)) <= keyTolerance }):
                     // 흐름 노트는 그 자리에 손가락이 있으면 처리된다.
@@ -1864,12 +1870,22 @@ final class GameScene: SKScene {
 
     private func finishHold(_ live: LiveNote, at time: Double) {
         let fraction = (time - live.note.t) / max(live.note.dur, 0.001)
-        judge(.tail(heldFraction: fraction, master: options.master), live)
+        let tail = Judgement.tail(heldFraction: fraction, master: options.master)
+        live.tailJudgement = tail
+        judge(tail, live)
         if let touch = live.touch {
             fingers[touch]?.holding = false
             if autoplay { fingers[touch] = nil }
         }
         remove(live)
+    }
+
+    /// 홀드 끝(마지막 0.15초)에 놓인 계단이면, 이미 뗀 부모 홀드의 꼬리 판정. 꼬리가 MISS면 nil.
+    /// 홀드 중간의 계단은 일찍 떼면 그대로 놓친다.
+    private func releasedTail(before stair: LiveNote) -> Judgement? {
+        guard let hold = stair.parentHold, let tail = hold.tailJudgement, tail != .miss,
+              stair.note.t >= hold.note.t + hold.note.dur - 0.15 else { return nil }
+        return tail
     }
 
     private func judge(_ judgement: Judgement, _ live: LiveNote) {
@@ -1890,6 +1906,7 @@ final class GameScene: SKScene {
         judgeLabel.run(.sequence([.scale(to: 1, duration: 0.08), .wait(forDuration: 0.35),
                                   .fadeOut(withDuration: 0.2)]))
         lineReactsTo(judgement, at: point, color: live.color)
+        effects.tier = Int(comboTier)
         showEffect(judgement, live, at: point)
     }
 
@@ -2122,7 +2139,8 @@ final class GameScene: SKScene {
         case .stair:
             if let parentHold = live.parentHold {
                 // 스테어 홀드: 부모 홀드를 잡고 있으면 추가 손가락 없이 처리된다.
-                if parentHold.state == .held { hit(live, error: 0, touch: nil) }
+                // 홀드가 끝나는 순간의 계단은 홀드가 먼저 정리된 뒤에 오므로, 끝난 홀드도 잡은 것으로 본다.
+                if parentHold.state == .held || parentHold.state == .done { hit(live, error: 0, touch: nil) }
                 return
             }
             // 첫 칸에서 누르고, 마지막 칸에서 뗀다.

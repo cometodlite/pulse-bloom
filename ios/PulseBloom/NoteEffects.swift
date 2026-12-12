@@ -1,8 +1,10 @@
 import SpriteKit
 import UIKit
 
-/// 노트를 쳤을 때의 수채화 이펙트. 노트 종류마다 모양이 다르고, 색은 부르는 쪽이 정한다.
+/// 노트를 쳤을 때의 수채화 이펙트. 노트 종류마다 모양이 다르다.
 ///
+/// 얼룩은 노트 색, 물결 고리와 방울 일부는 짝 색(tint)이다. 두 색을 한 조각에 섞으면 탁해져서 조각을 나눠 칠한다.
+/// 콤보가 쌓이면 커지고 조각이 늘어난다.
 /// 조각은 전부 한 장의 그림에서 잘라 쓰고 스프라이트를 재사용해서, 노트가 빽빽해도 그리기 부담이 늘지 않는다.
 /// 노트보다 아래에 그려서 다가오는 노트를 가리지 않는다.
 final class NoteEffects {
@@ -14,6 +16,15 @@ final class NoteEffects {
     private let sparse: Bool
     /// 플로잉 모드: 번짐을 판정선 방향으로 납작하게 눌러 물결처럼 보이게 한다.
     private let flat: Bool
+    /// 곡의 대표 색
+    private let theme: UIColor
+    /// 노트 색과 나란히 쓰는 짝 색. 플로잉은 노트 색이 여러 가지라 곡 색을,
+    /// 레이닝은 노트가 이미 곡 색이라 그 이웃 색을 쓴다.
+    private let tint: UIColor
+    /// 콤보 단계 0~3. 판정선 연출과 같은 단계를 쓴다.
+    var tier = 0
+    /// 콤보 단계에 따른 크기 배율 (최대 1.36배)
+    private var growth: CGFloat { 1 + 0.12 * CGFloat(tier) }
 
     /// 동시에 나오는 조각 수의 상한. 넘으면 새 조각을 만들지 않는다.
     private static let limit = 220
@@ -27,8 +38,10 @@ final class NoteEffects {
     private var pieces: [Piece] = []
     var count: Int { pieces.count }
 
-    init(radius: CGFloat, sparse: Bool, flat: Bool) {
+    init(radius: CGFloat, theme: UIColor, sparse: Bool, flat: Bool) {
         self.radius = radius
+        self.theme = theme
+        tint = flat ? theme : NoteEffects.neighbour(of: theme)
         self.sparse = sparse
         self.flat = flat
         node.addChild(paintLayer)
@@ -43,15 +56,17 @@ final class NoteEffects {
     func tap(at point: CGPoint, color: UIColor, perfect: Bool) {
         flash(at: point, perfect: perfect)
         wash(at: point, color: color, to: perfect ? 4.4 : 3, alpha: perfect ? 0.7 : 0.4, life: 0.42)
-        ripple(at: point, color: color, to: perfect ? 4.6 : 3.2, alpha: perfect ? 0.95 : 0.5)
-        drops(amount(perfect ? 8 : 4), at: point, color: color, angles: 0...(2 * .pi), speed: 5...11)
+        ripple(at: point, color: tint, to: perfect ? 4.6 : 3.2, alpha: perfect ? 0.95 : 0.5)
+        drops(amount(perfect ? 8 + tier * 2 : 4), at: point, color: color, angles: 0...(2 * .pi), speed: 5...11)
+        bonus(at: point, perfect: perfect)
     }
 
     /// 홀드 첫 부분: 손끝에 물감이 고인다.
     func holdStart(at point: CGPoint, color: UIColor, perfect: Bool) {
         flash(at: point, perfect: perfect)
-        ripple(at: point, color: color, to: perfect ? 4.4 : 3.2, alpha: perfect ? 0.95 : 0.5)
+        ripple(at: point, color: tint, to: perfect ? 4.4 : 3.2, alpha: perfect ? 0.95 : 0.5)
         wash(at: point, color: color, to: 3, alpha: perfect ? 0.55 : 0.35, life: 0.5)
+        bonus(at: point, perfect: perfect)
     }
 
     /// 홀드를 누르는 동안: 손끝에서 빛이 일렁이고 작은 방울이 떠오른다.
@@ -59,9 +74,9 @@ final class NoteEffects {
         let size = radius * .random(in: 3.4...4.8)
         add(.glow, light: true, at: point, color: color, size: size, to: size * 1.15,
             alpha: 0.55, life: 0.24)
-        for _ in 0..<amount(2) {
+        for index in 0..<amount(2) {
             add(.drop, at: CGPoint(x: point.x + radius * .random(in: -0.9...0.9), y: point.y),
-                color: color.mixed(with: .white, 0.25),
+                color: (index == 1 ? tint : color).mixed(with: .white, 0.25),
                 size: radius * .random(in: 0.18...0.36), to: radius * 0.08, alpha: 0.9, life: 0.5,
                 velocity: CGVector(dx: radius * .random(in: -1...1), dy: radius * .random(in: 3...6)))
         }
@@ -74,31 +89,34 @@ final class NoteEffects {
         add(.streak, light: true, at: CGPoint(x: point.x, y: point.y + radius * 1.6), color: color,
             size: radius * 2, to: radius * (perfect ? 7 : 4), alpha: perfect ? 0.8 : 0.45, life: 0.35,
             aspect: 0.28, rotation: .pi / 2, velocity: CGVector(dx: 0, dy: radius * 5))
-        drops(amount(perfect ? 14 : 6), at: point, color: color, angles: (.pi * 0.36)...(.pi * 0.64),
+        drops(amount(perfect ? 14 + tier * 2 : 6), at: point, color: color, angles: (.pi * 0.36)...(.pi * 0.64),
               speed: 8...(perfect ? 18 : 13), gravity: 30, life: 0.65)
+        bonus(at: point, perfect: perfect)
     }
 
     /// 계단: 작은 물방울이 다음 칸 쪽으로 튄다. direction은 -1(왼쪽)·0(끝 칸)·1(오른쪽).
     func stair(at point: CGPoint, color: UIColor, direction: CGFloat, perfect: Bool) {
-        ripple(at: point, color: color, to: perfect ? 3 : 2.3, alpha: perfect ? 0.85 : 0.45, life: 0.24)
+        ripple(at: point, color: tint, to: perfect ? 3 : 2.3, alpha: perfect ? 0.85 : 0.45, life: 0.24)
         let angles: ClosedRange<CGFloat> = direction == 0 ? (.pi * 0.15)...(.pi * 0.85)
             : direction > 0 ? (.pi * 0.06)...(.pi * 0.34) : (.pi * 0.66)...(.pi * 0.94)
-        drops(amount(perfect ? 6 : 3), at: point, color: color, angles: angles, speed: 8...14, life: 0.32)
+        drops(amount(perfect ? 6 + tier : 3), at: point, color: color, angles: angles, speed: 8...14, life: 0.32)
     }
 
     /// 스와이프: 벚꽃잎이 민 방향으로 흩날린다.
     func swipe(at point: CGPoint, direction: CGFloat, perfect: Bool) {
         flash(at: point, perfect: perfect)
         add(.streak, light: true, at: CGPoint(x: point.x + direction * radius, y: point.y),
-            color: NoteEffects.sakura, size: radius * 3, to: radius * (perfect ? 10 : 6),
+            color: NoteEffects.sakura, size: radius * 3, to: radius * (perfect ? 10 : 6) * growth,
             alpha: perfect ? 0.8 : 0.45, life: 0.35, aspect: 0.22,
             velocity: CGVector(dx: direction * radius * 8, dy: 0))
-        for _ in 0..<amount(perfect ? 16 : 7) {
-            petal(at: point, color: NoteEffects.sakura.mixed(with: .white, .random(in: 0...0.5)),
+        // 벚꽃이 주인공이라 짝 색은 네 장에 한 장만 섞는다.
+        for index in 0..<amount(perfect ? 16 + tier * 2 : 7) {
+            petal(at: point, color: (index % 4 == 3 ? tint : NoteEffects.sakura).mixed(with: .white, .random(in: 0...0.5)),
                   velocity: CGVector(dx: direction * radius * .random(in: 6...32),
                                      dy: radius * .random(in: -1.5...7)),
                   gravity: 5, life: .random(in: 0.65...1.05))
         }
+        bonus(at: point, perfect: perfect)
     }
 
     /// 투클릭·투홀드: 두 노트 사이를 금빛 선이 잇는다.
@@ -128,9 +146,9 @@ final class NoteEffects {
 
     /// 인피니트 플라워 개화: 화면 가득 꽃잎이 퍼진다. 이 이펙트만 판정선을 벗어난다.
     func flowerBloom(at point: CGPoint, color: UIColor) {
-        let colors = [color, .white, NoteArt.pairGold]
+        let colors = [color, tint, NoteArt.pairGold, .white]
         flash(at: point, perfect: true)
-        for (index, tint) in colors.enumerated() {
+        for (index, tint) in colors.prefix(3).enumerated() {
             wash(at: point, color: tint, to: 11 - CGFloat(index) * 2.5, alpha: 0.4, life: 0.9)
         }
         for index in 0..<(sparse ? 36 : 54) {
@@ -162,6 +180,14 @@ final class NoteEffects {
     private static let sakura = UIColor(hex: 0xffa3cb)
     private static let ash = UIColor(hex: 0x9a9aa8)
 
+    /// 색상환에서 옆에 있는 색. 노란 계열은 연두 대신 산호색 쪽으로 간다.
+    private static func neighbour(of color: UIColor) -> UIColor {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        let turned = hue < 0.2 ? hue - 0.12 : hue + 0.15
+        return UIColor(hue: turned - floor(turned), saturation: max(saturation, 0.55), brightness: 1, alpha: 1)
+    }
+
     private struct Piece {
         let sprite: SKSpriteNode
         let light: Bool
@@ -178,27 +204,43 @@ final class NoteEffects {
     /// 퍼펙트에만 더해지는 흰 섬광
     private func flash(at point: CGPoint, perfect: Bool) {
         guard perfect else { return }
-        add(.glow, light: true, at: point, color: .white, size: radius * 4.4, to: radius * 2.4, alpha: 0.9, life: 0.16)
+        add(.glow, light: true, at: point, color: .white, size: radius * 4.4 * growth, to: radius * 2.4,
+            alpha: 0.9, life: 0.16)
+    }
+
+    /// 콤보가 쌓였을 때 퍼펙트에만 더해지는 것: 100콤보부터 바깥 물결, 200콤보부터 금빛 불티.
+    /// 화면이 이미 붐비면 생략한다.
+    private func bonus(at point: CGPoint, perfect: Bool) {
+        guard perfect, tier >= 2, pieces.count < NoteEffects.busy else { return }
+        ripple(at: point, color: theme, to: 5, alpha: 0.35, life: 0.5)
+        guard tier >= 3 else { return }
+        for _ in 0..<amount(4) {
+            let angle = CGFloat.random(in: 0...(2 * .pi)), speed = radius * .random(in: 9...15)
+            add(.glow, light: true, at: point, color: NoteArt.pairGold, size: radius * .random(in: 0.7...1.1),
+                to: radius * 0.15, alpha: 1, life: .random(in: 0.4...0.6),
+                velocity: CGVector(dx: cos(angle) * speed, dy: sin(angle) * speed))
+        }
     }
 
     /// 가장자리가 진한 수채화 얼룩
     private func wash(at point: CGPoint, color: UIColor, to size: CGFloat, alpha: CGFloat, life: CGFloat) {
-        add(Bool.random() ? .blotA : .blotB, at: point, color: color, size: radius * 1.2, to: radius * size,
+        add(Bool.random() ? .blotA : .blotB, at: point, color: color, size: radius * 1.2, to: radius * size * growth,
             alpha: alpha, life: life, aspect: flat ? 0.5 : 1, rotation: flat ? 0 : .random(in: 0...(2 * .pi)))
     }
 
     private func ripple(at point: CGPoint, color: UIColor, to size: CGFloat, alpha: CGFloat, life: CGFloat = 0.36) {
         add(.ring, at: point, color: color.mixed(with: .white, 0.2), size: radius * 1.6,
-            to: radius * size * (flat ? 1.5 : 1), alpha: alpha, life: life,
+            to: radius * size * growth * (flat ? 1.5 : 1), alpha: alpha, life: life,
             aspect: flat ? 0.4 : 1, rotation: flat ? 0 : .random(in: 0...(2 * .pi)))
     }
 
     private func drops(_ count: Int, at point: CGPoint, color: UIColor, angles: ClosedRange<CGFloat>,
                        speed: ClosedRange<CGFloat>, gravity: CGFloat = 16, life: CGFloat = 0.48) {
-        for _ in 0..<count {
-            let angle = CGFloat.random(in: angles), speed = radius * .random(in: speed)
-            add(.drop, at: point, color: color.mixed(with: .white, .random(in: 0...0.35)),
-                size: radius * .random(in: 0.25...0.62), to: radius * 0.12, alpha: 0.95,
+        // 세 방울에 하나는 짝 색
+        for index in 0..<count {
+            let angle = CGFloat.random(in: angles), speed = radius * .random(in: speed) * growth
+            add(.drop, at: point, color: (index % 3 == 2 ? tint : color).mixed(with: .white, .random(in: 0...0.35)),
+                size: radius * .random(in: 0.25...0.62) * growth, to: radius * 0.12, alpha: 0.95,
                 life: life * .random(in: 0.75...1.1),
                 velocity: CGVector(dx: cos(angle) * speed, dy: sin(angle) * speed), gravity: gravity)
         }
@@ -270,6 +312,7 @@ final class NoteEffects {
     }
 
     func clear() {
+        tier = 0
         pieces.forEach(recycle)
         pieces.removeAll(keepingCapacity: true)
     }
