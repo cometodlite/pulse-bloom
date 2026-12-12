@@ -18,8 +18,12 @@ final class GameScene: SKScene {
         let color: UIColor
         /// 같은 시각에 나오는 짝 (투클릭·투홀드)
         var partner: Note?
-        /// 계단 탭에서 바로 다음 칸
+        /// 계단 탭에서 바로 다음 칸 (탭스테어홀드·스테어 홀드 첫 칸 포함)
         var nextStair: Note?
+        /// 스테어 홀드에서 이 계단을 감싸고 있는 홀드
+        weak var parentHold: LiveNote?
+        /// 홀드와 첫 계단 칸 사이의 연결 띠 (홀드를 잡으면 숨긴다)
+        var stairBand: SKShapeNode?
         /// 인피니트 플라워를 두드린 횟수
         var taps = 0
         var countLabel: SKLabelNode?
@@ -707,8 +711,8 @@ final class GameScene: SKScene {
                 case .flower:
                     if judgeNow > note.t + note.dur { finishFlower(live) }
                 case .stair where judgeNow >= note.t && judgeNow <= note.t + Judgement.missWindow
-                    && fingers.values.contains(where: { !$0.holding }):
-                    // 계단 탭은 누르고만 있으면 처리된다.
+                    && (live.parentHold?.state == .held || fingers.values.contains(where: { !$0.holding })):
+                    // 계단 탭은 누르고 있거나, 스테어 홀드의 부모 홀드를 잡고 있으면 처리된다.
                     hit(live, error: 0, touch: nil)
                 case .flow where judgeNow >= note.t - 0.06 && judgeNow <= note.t + Judgement.missWindow
                     && fingers.values.contains(where: { abs($0.at.x - x(note)) <= keyTolerance }):
@@ -917,22 +921,19 @@ final class GameScene: SKScene {
             key.colorBlendFactor = 1
             node.addChild(key)
         case .tap, .hold:
+            if let next = live.nextStair {
+                let band = addStairBand(to: node, from: live, to: next)
+                if live.kind == .hold { live.stairBand = band }
+            }
             // 탭은 빛나는 흰 원, 홀드는 속이 빈 원
             let head = SKSpriteNode(texture: live.kind == .hold ? holdTexture : tapTexture)
             head.size = CGSize(width: radius * 3.4, height: radius * 3.4)
+            head.zPosition = 0.1
             node.addChild(head)
         case .stair:
             if let next = live.nextStair {
                 // 다음 칸까지 잇는 띠. 어디까지 누르고 있어야 하는지 보여준다.
-                let path = CGMutablePath()
-                path.move(to: .zero)
-                path.addLine(to: CGPoint(x: x(next) - x(live.note),
-                                         y: gap(live.note.t, next.t)))
-                let band = SKShapeNode(path: path)
-                band.strokeColor = live.color.withAlphaComponent(0.55)
-                band.lineWidth = radius * 0.7
-                band.lineCap = .round
-                node.addChild(band)
+                _ = addStairBand(to: node, from: live, to: next)
             }
             let head = SKSpriteNode(texture: tapTexture)
             head.size = CGSize(width: radius * 2.5, height: radius * 2.5)
@@ -965,7 +966,20 @@ final class GameScene: SKScene {
         live.state = .visible
     }
 
-    /// 같은 시각의 탭끼리·홀드끼리 짝짓고(RORRE 3동타 이상 포함), 이어지는 계단 탭을 연결한다.
+    private func addStairBand(to node: SKNode, from live: LiveNote, to next: Note) -> SKShapeNode {
+        let path = CGMutablePath()
+        path.move(to: .zero)
+        path.addLine(to: CGPoint(x: x(next) - x(live.note),
+                                 y: gap(live.note.t, next.t)))
+        let band = SKShapeNode(path: path)
+        band.strokeColor = live.color.withAlphaComponent(0.55)
+        band.lineWidth = radius * 0.7
+        band.lineCap = .round
+        node.addChild(band)
+        return band
+    }
+
+    /// 같은 시각의 탭끼리·홀드끼리 짝짓고(RORRE 3동타 이상 포함), 스테어 홀드·탭스테어홀드·계단 탭을 연결한다.
     private func linkNotes() {
         guard mode != .crowning else { return }
         var paired = Set<Int>()
@@ -987,16 +1001,10 @@ final class GameScene: SKScene {
                     notes[ordered[ordered.count - 1]].partner = notes[ordered[ordered.count - 2]].note
                 }
             }
-            if live.kind == .stair {
-                live.nextStair = notes[(index + 1)...]
-                    .prefix(while: { $0.note.t - live.note.t <= 0.5 })
-                    .first(where: { $0.kind == .stair && $0.note.t > live.note.t })?.note
-            }
         }
-        // 선 배정: 그 시각의 선 개수로 화면을 같은 너비로 나눠 x가 속한 칸의 선.
-        // 짝 노트는 서로 다른 선으로, 계단 탭은 첫 칸의 선을 끝까지 따른다.
-        var stairLane: [Double: Int] = [:]
-        for live in notes {
+
+        // 1. 계단이 아닌 노트들의 선을 먼저 확정한다.
+        for live in notes where live.kind != .stair {
             let count = chart.lineCount(at: live.note.t)
             let column = { (x: Double) in min(Int(x * Double(count)), count - 1) }
             if let partner = live.partner, count > 1 {
@@ -1006,12 +1014,78 @@ final class GameScene: SKScene {
                     if right + 1 < count { right += 1 } else { left -= 1 }
                 }
                 live.lane = live.note.x <= partner.x ? left : right
-            } else if live.kind == .stair, let lane = stairLane[live.note.t] {
+            } else {
+                live.lane = column(live.note.x)
+            }
+        }
+
+        // 2. 스테어 홀드: 홀드 진행 시간 안에 같은 쪽에서 내려오는 계단을 해당 홀드에 묶는다.
+        let holds = notes.filter { $0.kind == .hold }
+        for hold in holds {
+            let start = hold.note.t + 0.05
+            let end = hold.note.t + hold.note.dur + 0.05
+            for live in notes where live.kind == .stair && live.note.t >= start && live.note.t <= end {
+                let dx = abs(live.note.x - hold.note.x)
+                guard dx <= 0.30 else { continue }
+                if let current = live.parentHold, abs(live.note.x - current.note.x) <= dx { continue }
+                live.parentHold = hold
+            }
+            if let first = notes.first(where: { $0.parentHold === hold }),
+               first.note.t - hold.note.t <= 0.50 {
+                hold.nextStair = first.note
+            }
+        }
+
+        // 3. 탭스테어홀드: 반대편 홀드와 함께 나온 탭의 라인에 계단을 붙인다.
+        var inheritedLane: [Int: Int] = [:]
+        for (index, live) in notes.enumerated() where live.kind == .tap {
+            let hasOppositeHold = holds.contains {
+                $0.note.t - 0.02 <= live.note.t
+                    && live.note.t < $0.note.t + $0.note.dur
+                    && abs($0.note.x - live.note.x) > 0.30
+            }
+            guard hasOppositeHold else { continue }
+            for nextIndex in (index + 1)..<notes.count {
+                let candidate = notes[nextIndex]
+                if candidate.note.t - live.note.t > 0.50 { break }
+                guard candidate.kind == .stair,
+                      candidate.parentHold == nil,
+                      candidate.note.t > live.note.t + 0.01,
+                      abs(candidate.note.x - live.note.x) <= 0.30 else { continue }
+                live.nextStair = candidate.note
+                inheritedLane[nextIndex] = live.lane
+                break
+            }
+        }
+
+        // 4. 계단 탭의 선을 확정하고 같은 계통의 다음 계단으로 연결한다.
+        for (index, live) in notes.enumerated() where live.kind == .stair {
+            let count = chart.lineCount(at: live.note.t)
+            let column = { (x: Double) in min(Int(x * Double(count)), count - 1) }
+            if let hold = live.parentHold {
+                live.lane = min(hold.lane, count - 1)
+            } else if let lane = inheritedLane[index] {
                 live.lane = min(lane, count - 1)
             } else {
                 live.lane = column(live.note.x)
             }
-            if let next = live.nextStair { stairLane[next.t] = live.lane }
+
+            for nextIndex in (index + 1)..<notes.count {
+                let candidate = notes[nextIndex]
+                if candidate.note.t - live.note.t > 0.50 { break }
+                guard candidate.kind == .stair,
+                      candidate.note.t > live.note.t,
+                      candidate.parentHold === live.parentHold else { continue }
+                let sameLine = live.parentHold != nil
+                    || abs(candidate.note.x - live.note.x) <= 0.30
+                    || chart.lineCount(at: candidate.note.t) == 1
+                guard sameLine else { continue }
+                live.nextStair = candidate.note
+                if live.parentHold == nil {
+                    inheritedLane[nextIndex] = live.lane
+                }
+                break
+            }
         }
     }
 
@@ -1194,6 +1268,8 @@ final class GameScene: SKScene {
         live.node = nil
         live.tail = nil
         live.bar = nil
+        live.stairBand = nil
+        live.parentHold = nil
         live.approachCircle = nil
         live.countLabel = nil
     }
@@ -1209,6 +1285,7 @@ final class GameScene: SKScene {
             live.state = .held
             live.touch = touch
             live.lastTick = live.note.t + error
+            live.stairBand?.isHidden = true
             if let touch { fingers[touch]?.holding = true }
         } else {
             remove(live)
@@ -1525,13 +1602,22 @@ final class GameScene: SKScene {
         case .tap:
             if perf { player?.playClick() }
             touchDown(id, at: point, time: note.t)
+            if live.nextStair != nil {
+                // 탭스테어홀드: 탭을 친 손가락을 떼지 않고 이어지는 계단으로 유지한다.
+                fingers[AnyHashable("auto-stair-\(live.lane)")] = fingers[id]
+            }
             touchUp(id, time: note.t)
         case .hold:
             // 손가락은 홀드가 끝날 때 finishHold에서 뗀다.
             touchDown(id, at: point, time: note.t)
         case .stair:
+            if let parentHold = live.parentHold {
+                // 스테어 홀드: 부모 홀드를 잡고 있으면 추가 손가락 없이 처리된다.
+                if parentHold.state == .held { hit(live, error: 0, touch: nil) }
+                return
+            }
             // 첫 칸에서 누르고, 마지막 칸에서 뗀다.
-            let stair = AnyHashable("auto-stair")
+            let stair = AnyHashable("auto-stair-\(live.lane)")
             if fingers[stair] == nil { touchDown(stair, at: point, time: note.t) }
             if live.nextStair == nil {
                 if live.state == .visible { hit(live, error: 0, touch: nil) }
