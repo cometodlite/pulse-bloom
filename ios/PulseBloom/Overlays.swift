@@ -10,15 +10,13 @@ class Overlay: UIView {
     init(wide: Bool = false) {
         self.wide = wide
         super.init(frame: .zero)
-        // 게임 위에 젖은 종이 한 장을 덮는다. 뒤의 화면이 살짝 비친다.
+        // 게임 위에 맑은 종이 한 장을 덮는다(A안). 뒤의 화면이 살짝 비친다.
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialLight))
         let sheet = UIView()
-        sheet.backgroundColor = Watercolor.paper.withAlphaComponent(0.82)
-        let grain = UIView()
-        grain.backgroundColor = UIColor(patternImage: Watercolor.grain(dark: true))
+        sheet.backgroundColor = Watercolor.paper.withAlphaComponent(0.9)
         content.axis = .vertical
         content.spacing = 12
-        for view in [sheet, grain] {
+        for view in [sheet] {
             blur.contentView.addSubview(view)
             view.frame = blur.bounds
             view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -103,7 +101,9 @@ final class ResultOverlay: Overlay {
         let score = UI.label(keeper.finalScore.formatted(), size: wide ? 38 : 46, weight: .light, serif: true)
         [song, level, grade].forEach(content.addArrangedSubview)
         if !badge.isEmpty {
-            content.addArrangedSubview(UI.label(badge, size: 14, weight: .heavy, serif: true))
+            let label = UI.label(size: 13, weight: .heavy)
+            label.attributedText = NSAttributedString(string: badge, attributes: [.kern: 3])
+            content.addArrangedSubview(label)
         }
         content.addArrangedSubview(score)
         let bonus = keeper.bonus > 0 ? ["플라워 보너스 +\(keeper.bonus.formatted())"] : []
@@ -148,8 +148,10 @@ final class ResultOverlay: Overlay {
         ], spacing: 2)
         box.isLayoutMarginsRelativeArrangement = true
         box.directionalLayoutMargins = .init(top: 10, leading: 4, bottom: 10, trailing: 4)
-        box.backgroundColor = Theme.ink.withAlphaComponent(0.05)
+        box.backgroundColor = .white
         box.layer.cornerRadius = 14
+        box.layer.borderWidth = 1
+        box.layer.borderColor = Theme.ink.withAlphaComponent(0.12).cgColor
         return box
     }
 }

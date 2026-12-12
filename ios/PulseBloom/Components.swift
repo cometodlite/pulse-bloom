@@ -24,21 +24,22 @@ enum UI {
 
     static func button(_ title: String, symbol: String? = nil, style: ButtonStyle,
                        action: @escaping () -> Void) -> UIButton {
-        // 버튼은 종이 위에 그은 붓 자국
+        // A안: 바탕은 차분하게. 주 버튼은 먹색 캡슐, 보조 버튼은 흰 캡슐에 옅은 테두리.
         var config: UIButton.Configuration = style == .plain ? .plain() : .filled()
         switch style {
         case .primary:
-            config.background.image = Watercolor.stroke(color: Theme.ink, seed: title)
+            config.baseBackgroundColor = Theme.ink
             config.baseForegroundColor = Watercolor.paper
         case .secondary:
-            config.background.image = Watercolor.stroke(color: Theme.ink, opacity: 0.1, seed: title)
+            config.background.backgroundColor = .white
+            config.background.strokeColor = Theme.ink.withAlphaComponent(0.12)
+            config.background.strokeWidth = 1
             config.baseForegroundColor = Theme.ink
         case .plain:
             config.baseForegroundColor = Theme.ink.withAlphaComponent(0.65)
         }
         if style != .plain {
-            config.background.imageContentMode = .scaleToFill
-            config.background.backgroundColor = .clear
+            config.cornerStyle = .capsule
         }
         config.title = title
         if let symbol {
@@ -49,7 +50,8 @@ enum UI {
         let size: CGFloat = style == .plain ? 14 : 17
         config.titleTextAttributesTransformer = .init { attributes in
             var attributes = attributes
-            attributes.font = UI.font(size: size, weight: .semibold, serif: true)
+            attributes.font = UI.font(size: size, weight: style == .plain ? .semibold : .bold)
+            if style == .primary { attributes.uiKit.kern = 1 }
             return attributes
         }
         let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })

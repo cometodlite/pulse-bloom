@@ -12,7 +12,6 @@ final class SettingsViewController: UIViewController {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .light
         let paper = PaperView()
-        paper.apply(SongTheme.of(""), seed: "settings", animated: false)
         paper.frame = view.bounds
         paper.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(paper)
@@ -56,16 +55,16 @@ final class SettingsViewController: UIViewController {
         codeField.placeholder = "코드"
         codeField.keyboardType = .numberPad
         codeField.textColor = Theme.ink
-        codeField.backgroundColor = Theme.ink.withAlphaComponent(0.06)
-        codeField.layer.cornerRadius = 10
+        codeField.backgroundColor = Theme.ink.withAlphaComponent(0.05)
+        codeField.layer.cornerRadius = 12
         codeField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
         codeField.leftViewMode = .always
         codeField.heightAnchor.constraint(equalToConstant: 40).isActive = true
         var enter = UIButton.Configuration.filled()
         enter.title = "확인"
-        enter.baseBackgroundColor = Self.violet
+        enter.baseBackgroundColor = Theme.ink
         enter.baseForegroundColor = Watercolor.paper
-        enter.cornerStyle = .medium
+        enter.cornerStyle = .capsule
         let submit = { [weak self] in
             guard let self else { return }
             if Settings.unlockDeveloperBeta(code: codeField.text ?? "") {
@@ -256,13 +255,16 @@ final class SettingsViewController: UIViewController {
     }
 
     private func section(_ title: String, _ items: [UIView]) -> UIView {
-        let header = UI.label(title.uppercased(), size: 12, weight: .bold, alpha: 0.5)
+        let header = UI.label(size: 11, weight: .bold, alpha: 0.6)
+        header.attributedText = NSAttributedString(string: title.uppercased(), attributes: [.kern: 1.2])
         header.textAlignment = .left
         let body = UI.column(items, spacing: 12)
         body.isLayoutMarginsRelativeArrangement = true
         body.directionalLayoutMargins = .init(top: 14, leading: 16, bottom: 14, trailing: 16)
-        body.backgroundColor = Watercolor.paper.withAlphaComponent(0.55)
+        body.backgroundColor = .white
         body.layer.cornerRadius = 16
+        body.layer.borderWidth = 1
+        body.layer.borderColor = Theme.ink.withAlphaComponent(0.12).cgColor
         return UI.column([header, body], spacing: 8)
     }
 }
