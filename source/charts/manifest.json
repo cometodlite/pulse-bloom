@@ -2086,10 +2086,10 @@
       "charts": {
         "chaotic": {
           "file": "blue-shiny_chaotic.json",
-          "noteCount": 368,
+          "noteCount": 250,
           "meta": {
-            "level": 5,
-            "approach": 1.4,
+            "level": 4,
+            "approach": 1.45,
             "lines": [
               {
                 "t": 0.0,
@@ -2119,37 +2119,37 @@
             "speeds": [
               {
                 "t": 0.0,
-                "speed": 0.95
+                "speed": 0.94
               },
               {
                 "t": 13.955,
-                "speed": 1.08
-              },
-              {
-                "t": 35.632,
-                "speed": 0.92
-              },
-              {
-                "t": 43.374,
                 "speed": 1.04
               },
               {
+                "t": 35.632,
+                "speed": 0.9
+              },
+              {
+                "t": 43.374,
+                "speed": 1.02
+              },
+              {
                 "t": 75.89,
-                "speed": 1.16
+                "speed": 1.12
               },
               {
                 "t": 88.278,
-                "speed": 0.92
+                "speed": 0.9
               }
             ]
           }
         },
         "end": {
           "file": "blue-shiny_end.json",
-          "noteCount": 429,
+          "noteCount": 338,
           "meta": {
-            "level": 8,
-            "approach": 1.24,
+            "level": 6,
+            "approach": 1.32,
             "lines": [
               {
                 "t": 0.0,
@@ -2179,27 +2179,27 @@
             "speeds": [
               {
                 "t": 0.0,
-                "speed": 0.95
+                "speed": 0.94
               },
               {
                 "t": 13.955,
-                "speed": 1.08
-              },
-              {
-                "t": 35.632,
-                "speed": 0.92
-              },
-              {
-                "t": 43.374,
                 "speed": 1.04
               },
               {
+                "t": 35.632,
+                "speed": 0.9
+              },
+              {
+                "t": 43.374,
+                "speed": 1.02
+              },
+              {
                 "t": 75.89,
-                "speed": 1.16
+                "speed": 1.12
               },
               {
                 "t": 88.278,
-                "speed": 0.92
+                "speed": 0.9
               }
             ]
           }
