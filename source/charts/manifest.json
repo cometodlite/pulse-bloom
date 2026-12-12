@@ -1045,7 +1045,7 @@
       "charts": {
         "chaotic": {
           "file": "dear-to-my-love_chaotic.json",
-          "noteCount": 616,
+          "noteCount": 624,
           "meta": {
             "level": 6,
             "approach": 0.92,
@@ -1137,7 +1137,7 @@
         },
         "end": {
           "file": "dear-to-my-love_end.json",
-          "noteCount": 827,
+          "noteCount": 835,
           "meta": {
             "level": 8,
             "approach": 0.82,
@@ -1237,7 +1237,7 @@
         },
         "torment": {
           "file": "dear-to-my-love_torment.json",
-          "noteCount": 953,
+          "noteCount": 954,
           "meta": {
             "level": 12,
             "approach": 1.15,
@@ -2206,7 +2206,7 @@
       "charts": {
         "chaotic": {
           "file": "blue-shiny_chaotic.json",
-          "noteCount": 250,
+          "noteCount": 267,
           "meta": {
             "level": 4,
             "approach": 1.45,
@@ -2266,7 +2266,7 @@
         },
         "end": {
           "file": "blue-shiny_end.json",
-          "noteCount": 338,
+          "noteCount": 348,
           "meta": {
             "level": 6,
             "approach": 1.32,
@@ -2346,7 +2346,7 @@
       "charts": {
         "chaotic": {
           "file": "lunatic-dive_chaotic.json",
-          "noteCount": 613,
+          "noteCount": 634,
           "meta": {
             "level": 7,
             "approach": 1.35,
@@ -2430,7 +2430,7 @@
         },
         "end": {
           "file": "lunatic-dive_end.json",
-          "noteCount": 660,
+          "noteCount": 685,
           "meta": {
             "level": 9,
             "approach": 1.18,
