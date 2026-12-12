@@ -68,9 +68,14 @@ struct Gimmick: Decodable {
         case fadeIn
         /// [t, t1) 동안 노트가 화면 중반에서 사라진다
         case fadeOut
-        /// [t, t1) 동안 카메라 하이라이트: 화면이 박자에 맞춰 크게 기울고 줌인된다. power로 세기 조절(기본 1).
-        /// 채보에 camera가 하나라도 있으면 자동 하이라이트 대신 이것만 쓴다.
+        /// t부터 dur초 동안 카메라를 zoom·angle·x·y로 옮기고, 다음 camera까지 그대로 둔다.
+        /// 적지 않은 값은 직전 값을 이어받는다. camera가 없으면 카메라는 움직이지 않는다.
         case camera
+        /// [t, t1) 동안 선이 여러 갈래로 갈라졌다 합쳐진다. power로 벌어지는 폭 조절(기본 1).
+        case split
+        /// [t, t1) 동안 왼쪽·오른쪽 링과 노트가 자리를 맞바꾸며 선이 교차한다.
+        /// split·swap은 채보에 적은 구간에서만 나온다. 자동으로는 넣지 않는다.
+        case swap
     }
     let t: Double
     let type: String
@@ -78,6 +83,11 @@ struct Gimmick: Decodable {
     let y: Double?
     let dur: Double?
     let power: Double?
+    /// camera 전용: 확대(1 = 그대로), 기울기(도, + = 반시계), 좌우 이동, 가감속(smooth·linear·in·out)
+    let zoom: Double?
+    let angle: Double?
+    let x: Double?
+    let ease: String?
 
     var kind: Kind? { Kind(rawValue: type) }
 }

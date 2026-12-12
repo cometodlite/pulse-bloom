@@ -24,6 +24,13 @@ final class GameScene: SKScene {
         weak var parentHold: LiveNote?
         /// 홀드와 첫 계단 칸 사이의 연결 띠 (홀드를 잡으면 숨긴다)
         var stairBand: SKShapeNode?
+        /// 다음 계단까지의 띠·짝과 잇는 선. 궤적이 휠 때 매 프레임 다시 그린다.
+        var band: SKShapeNode?
+        var link: SKShapeNode?
+        /// 궤적이 휘는 동안 곧은 bar 대신 쓰는 홀드 꼬리
+        var curve: SKShapeNode?
+        /// 지금 휜 모양으로 그려져 있는지 (연출이 끝나면 한 번 곧게 되돌린다)
+        var bent = false
         /// 인피니트 플라워를 두드린 횟수
         var taps = 0
         var countLabel: SKLabelNode?
@@ -112,7 +119,6 @@ final class GameScene: SKScene {
     /// stage는 회전 중심에 놓이고, stageInner가 그만큼 되돌려서 안쪽 좌표는 화면 좌표와 같다.
     private let stage = SKNode()
     private let stageInner = SKNode()
-    private var cameraClock: Double?
     private let menuLayer = SKNode()
     private let scoreLabel = GameScene.label("", size: 26, font: "AvenirNext-Medium")
     private let accuracyLabel = GameScene.label("", size: 12, color: UIColor.white.withAlphaComponent(0.6),
@@ -130,6 +136,11 @@ final class GameScene: SKScene {
     private var guideLine: SKShapeNode { lines[0] }
     /// 판정선 위에서 다음 노트의 위치로 미리 이동하는 링
     private let rings = (0..<GameScene.maxLines).map { _ in SKShapeNode() }
+    /// 궤적 연출을 넣기 전 링의 가로 위치
+    private var ringX = [CGFloat](repeating: 0, count: GameScene.maxLines)
+    /// 하이라이트에서 선에서 갈라져 나갔다 다시 합쳐지는 가지
+    private let branches = (0..<GameScene.maxLines).map { _ in SKShapeNode() }
+    private var warp = Warp()
     private let progressBar = SKSpriteNode(color: .white, size: CGSize(width: 0, height: 3))
     private let captionLabel = GameScene.label("", size: 14, color: UIColor.white.withAlphaComponent(0.75))
     private let pauseButton = SKShapeNode(circleOfRadius: 20)
@@ -269,6 +280,12 @@ final class GameScene: SKScene {
             ring.lineWidth = 3
             ring.fillColor = theme.accent.withAlphaComponent(0.12)
             ring.position = CGPoint(x: size.width * (lane == 0 ? 0.3 : 0.7), y: lineY)
+            ringX[lane] = ring.position.x
+            let branch = branches[lane]
+            branch.strokeColor = theme.accent.mixed(with: .white, 0.35)
+            branch.lineWidth = 1.5
+            branch.lineJoin = .round
+            branch.zPosition = -1.2
             ring.isHidden = true
         }
 
@@ -336,7 +353,7 @@ final class GameScene: SKScene {
         }
         pauseButton.isHidden = true
         menuLayer.zPosition = 20
-        (glows + lines + rings).forEach(stageInner.addChild)
+        (glows + branches + lines + rings).forEach(stageInner.addChild)
         stageInner.addChild(playLayer)
         [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel, glitchLabel, glitchFlash,
          captionLabel, progressBar, songName, levelName, optionName, pauseButton, menuLayer].forEach(addChild)
@@ -862,6 +879,7 @@ final class GameScene: SKScene {
             beatGlow.position.y = lineY
             for ring in rings { ring.position.y = lineY }
         }
+        updateWarp(now: now)
         let lineHidden = options.has(.ap) || chart.isActive(.hideLine, at: now)
         judgeLine.isHidden = lineHidden
         beatGlow.isHidden = lineHidden
@@ -992,7 +1010,7 @@ final class GameScene: SKScene {
     private func hitPoint(_ note: Note) -> CGPoint {
         switch mode {
         case .raining, .flowing:
-            return CGPoint(x: x(note), y: lineY)
+            return warped(x(note), 0)
         case .crowning:
             let margin = radius * 1.8
             return CGPoint(x: min(max(CGFloat(note.x) * size.width, margin), size.width - margin),
@@ -1034,6 +1052,7 @@ final class GameScene: SKScene {
         case .tap, .hold:
             if let next = live.nextStair {
                 let band = addStairBand(to: node, from: live, to: next)
+                live.band = band
                 if live.kind == .hold { live.stairBand = band }
             }
             // 탭은 빛나는 흰 원, 홀드는 속이 빈 원
@@ -1044,7 +1063,7 @@ final class GameScene: SKScene {
         case .stair:
             if let next = live.nextStair {
                 // 다음 칸까지 잇는 띠. 어디까지 누르고 있어야 하는지 보여준다.
-                _ = addStairBand(to: node, from: live, to: next)
+                live.band = addStairBand(to: node, from: live, to: next)
             }
             let head = SKSpriteNode(texture: tapTexture)
             head.size = CGSize(width: radius * 2.5, height: radius * 2.5)
@@ -1219,6 +1238,7 @@ final class GameScene: SKScene {
             link.strokeColor = NoteArt.pairGold
             link.lineWidth = 3
             node.addChild(link)
+            live.link = link
         }
     }
 
@@ -1300,6 +1320,7 @@ final class GameScene: SKScene {
                 ring.isHidden = true
                 lines[lane].path = nil
                 glows[lane].path = nil
+                branches[lane].path = nil
                 continue
             }
             let upcoming = notes[head...].lazy.filter { $0.lane == lane && $0.state != .done }
@@ -1309,19 +1330,26 @@ final class GameScene: SKScene {
                 // 노트가 없으면 자기 칸의 가운데로 돌아간다.
                 let home = size.width * (CGFloat(lane) + 0.5) / CGFloat(active)
                 let target = next.map { x($0.note) } ?? home
-                ring.position.x += (target - ring.position.x) * 0.2
+                ringX[lane] += (target - ringX[lane]) * 0.2
             } else {
                 // 쉬는 선은 마지막 선의 링 뒤에 숨어 있다가, 나뉠 때 거기서 갈라져 나온다.
                 // 합쳐질 때는 그 링 쪽으로 미끄러져 들어간다.
-                ring.position.x += (rings[active - 1].position.x - ring.position.x) * 0.2
+                ringX[lane] += (ringX[active - 1] - ringX[lane]) * 0.2
             }
+            ring.position = warped(ringX[lane], 0)
             ring.isHidden = lane >= active
             // 쉬는 선은 곧 나올 노트가 있을 때만 그린다 (갈라지는 모습).
             guard !linesHidden, lane < active || next != nil else {
                 lines[lane].path = nil
                 glows[lane].path = nil
+                branches[lane].path = nil
                 continue
             }
+            if warp.active {
+                drawWarpedTrack(lane, notes: upcoming.filter { $0.note.t > now }, now: now)
+                continue
+            }
+            branches[lane].path = nil
             // 선은 화면 밖의 노트까지 부드러운 곡선으로 이어서 항상 흐르게 한다.
             let path = CGMutablePath()
             var last = ring.position
@@ -1357,64 +1385,70 @@ final class GameScene: SKScene {
 
     // MARK: - 카메라 연출
 
-    /// 카메라 세기 0...1. 레벨 숫자로 정하고, 고난이도(TORMENT·SPECIAL·RORRE)는 더 세게,
-    /// 그 아래 난이도는 플레이를 방해하지 않게 절제한다. 설정(켜기·약하게·끄기)을 곱한다.
-    private lazy var cameraPower: CGFloat = {
-        guard mode == .raining, !startsInCalibration else { return 0 }
-        let level = CGFloat(chart.level.level)
-        var power = min(max((level - 3) / 10, 0.12), 1)
-        if ["torment", "special", "rorre"].contains(chart.level.difficulty.lowercased()) {
-            power = max(power, 0.75)
-        } else {
-            power = min(power, 0.4)
-        }
-        return power * Settings.cameraMotion.scale
+    /// 설정(켜기·약하게·끄기)만 곱한다. 세기는 채보가가 채보에 직접 적는다.
+    private lazy var cameraScale: CGFloat = {
+        mode == .raining && !startsInCalibration && !lite ? Settings.cameraMotion.scale : 0
     }()
 
-    /// 하이라이트 구간 (시작, 끝, 세기). 채보의 camera 기믹이 있으면 그것을, 없으면 노트가 몰린 구간을 쓴다.
-    private lazy var highlights: [(t0: Double, t1: Double, power: Double)] = {
-        let authored = (chart.level.gimmicks ?? []).filter { $0.kind == .camera }
-        if !authored.isEmpty {
-            return authored.map { ($0.t, $0.t1 ?? $0.t + 8, $0.power ?? 1) }
+    private typealias Section = (t0: Double, t1: Double, power: Double)
+
+    /// 카메라 상태: 확대, 기울기(도), 무대가 옮겨진 정도(화면 크기 대비 비율)
+    private struct CameraPose {
+        var zoom: CGFloat = 1
+        var angle: CGFloat = 0
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+
+        func mixed(_ other: CameraPose, _ t: CGFloat) -> CameraPose {
+            CameraPose(zoom: zoom + (other.zoom - zoom) * t, angle: angle + (other.angle - angle) * t,
+                       x: x + (other.x - x) * t, y: y + (other.y - y) * t)
         }
-        // 4박 단위로 노트 수를 세어, 상위 25%(중앙값의 1.1배 이상)인 칸이 8박 이상 이어지면 하이라이트로.
-        // 한 칸쯤 잠깐 비는 건 같은 구간으로 본다.
-        let beat = 60 / max(chart.bpm, 1)
-        let bin = beat * 4
-        let count = Int(ceil(chart.duration / bin)) + 1
-        guard count > 4 else { return [] }
-        var bins = [Int](repeating: 0, count: count)
-        for note in chart.notes {
-            let index = Int((note.t - chart.offset) / bin)
-            if index >= 0, index < count { bins[index] += 1 }
-        }
-        let filled = bins.filter { $0 > 0 }.sorted()
-        guard !filled.isEmpty else { return [] }
-        let median = Double(filled[filled.count / 2])
-        let top = Double(filled[min(Int(Double(filled.count) * 0.75), filled.count - 1)])
-        let threshold = max(top, median * 1.1, 4)
-        var result: [(Double, Double, Double)] = []
-        var start: Int?
-        var last = 0
-        for index in 0...count {
-            if index < count, Double(bins[index]) >= threshold {
-                if start == nil { start = index }
-                last = index
-            } else if let first = start, index - last > 1 || index == count {
-                if last + 1 - first >= 2 {
-                    result.append((chart.offset + Double(first) * bin, chart.offset + Double(last + 1) * bin, 1))
-                }
-                start = nil
+    }
+
+    private struct CameraMove {
+        let t: Double
+        let dur: Double
+        let ease: String
+        let from: CameraPose
+        let to: CameraPose
+
+        func pose(at time: Double) -> CameraPose {
+            guard dur > 0, time < t + dur else { return to }
+            let u = CGFloat(max((time - t) / dur, 0))
+            switch ease {
+            case "linear": return from.mixed(to, u)
+            case "in": return from.mixed(to, u * u * u)
+            case "out": return from.mixed(to, 1 - pow(1 - u, 3))
+            default: return from.mixed(to, u * u * (3 - 2 * u))
             }
         }
-        return result
+    }
+
+    /// 채보의 camera 기믹을 시간 순서로 잇는다. 적지 않은 값은 직전 목표를 그대로 이어받는다.
+    /// camera가 없는 채보에서는 카메라가 움직이지 않는다.
+    private lazy var cameraMoves: [CameraMove] = {
+        var moves: [CameraMove] = []
+        var target = CameraPose()
+        for key in (chart.level.gimmicks ?? []).filter({ $0.kind == .camera }).sorted(by: { $0.t < $1.t }) {
+            func clamped(_ value: Double?, _ range: ClosedRange<Double>, _ old: CGFloat) -> CGFloat {
+                value.map { CGFloat(min(max($0, range.lowerBound), range.upperBound)) } ?? old
+            }
+            target.zoom = clamped(key.zoom, 0.9...1.6, target.zoom)
+            target.angle = clamped(key.angle, -30...30, target.angle)
+            target.x = clamped(key.x, -0.25...0.25, target.x)
+            target.y = clamped(key.y, -0.25...0.25, target.y)
+            // 앞 움직임이 끝나기 전에 시작하면, 그 순간의 자리에서 이어 간다.
+            let from = moves.last?.pose(at: key.t) ?? CameraPose()
+            moves.append(CameraMove(t: key.t, dur: max(key.dur ?? 1, 0), ease: key.ease ?? "smooth",
+                                    from: from, to: target))
+        }
+        return moves
     }()
 
-    /// 하이라이트 세기 0...power. 들어가고 나올 때 1박에 걸쳐 부드럽게.
-    private func highlightWeight(at time: Double) -> Double {
+    private func weight(of sections: [Section], at time: Double) -> Double {
         let beat = 60 / max(chart.bpm, 1)
         var weight = 0.0
-        for section in highlights where time > section.t0 - beat && time < section.t1 + beat {
+        for section in sections where time > section.t0 - beat && time < section.t1 + beat {
             let enter = min(max((time - section.t0 + beat) / beat, 0), 1)
             let leave = min(max((section.t1 + beat - time) / beat, 0), 1)
             let ramp = min(enter, leave)
@@ -1423,54 +1457,204 @@ final class GameScene: SKScene {
         return weight
     }
 
-    private func resetCamera() {
-        cameraClock = nil
-        stage.zRotation = 0
-        stage.setScale(1)
-        placeStage(pan: 0)
-    }
+    private func resetCamera() { apply(CameraPose()) }
 
-    private func placeStage(pan: CGFloat) {
-        // 판정선 조금 위를 중심으로 돌려, 링은 크게 벗어나지 않고 위쪽 노트 길이 크게 휘어 보이게.
+    private func apply(_ pose: CameraPose) {
+        // 판정선 조금 위를 중심으로 돌려, 링은 크게 벗어나지 않게.
         let pivot = CGPoint(x: size.width / 2, y: lineY + (size.height - lineY) * 0.3)
-        stage.position = CGPoint(x: pivot.x + pan, y: pivot.y)
+        let radians = pose.angle * .pi / 180
+        stage.zRotation = radians
+        // 기울어진 만큼 살짝 더 당겨서 화면 모서리가 비지 않게.
+        stage.setScale(pose.zoom + abs(sin(radians)) * 0.6)
+        stage.position = CGPoint(x: pivot.x + pose.x * size.width, y: pivot.y + pose.y * size.height)
         stageInner.position = CGPoint(x: -pivot.x, y: -pivot.y)
     }
 
-    /// 박자마다 살짝 줌인, 하이라이트에서는 좌우로 크게 기울고 줌인, 고난이도는 박마다 회전을 툭 친다.
+    /// 채보가가 적은 camera 기믹대로만 움직인다. now는 노트와 같은 게임 시각이다.
     private func updateCamera(now: Double) {
-        guard cameraPower > 0, !lite else { return }
-        let musicNow = audioTimeline?.position(at: now) ?? now
-        let beats = (musicNow - chart.offset) * chart.bpm / 60
-        let fraction = beats - floor(beats)
-        let strength = beats < 0 ? 0 : CGFloat(max(0, 1 - fraction * 3))
-        let power = cameraPower
-        let highlight = CGFloat(highlightWeight(at: musicNow))
+        guard cameraScale > 0, !cameraMoves.isEmpty else { return }
+        let pose = cameraMoves.last { $0.t <= now }?.pose(at: now) ?? CameraPose()
+        apply(CameraPose().mixed(pose, cameraScale))
+    }
 
-        // 평소: 16박에 한 번 아주 느리게 흔들린다.
-        var angle = power * 0.9 * sin(CGFloat(beats) * .pi / 8)
-        // 하이라이트: 2박마다 좌우로 기운다.
-        angle += highlight * power * 6.5 * sin(CGFloat(beats) * .pi / 2)
-        // 고난이도 하이라이트: 박마다 반대 방향으로 툭 튀었다 돌아온다.
-        if power > 0.6 {
-            let side: CGFloat = Int(floor(beats)) % 2 == 0 ? 1 : -1
-            let kick = pow(1 - CGFloat(fraction), 3)
-            angle += highlight * (power - 0.6) * 12 * kick * side
+    // MARK: - 궤적 연출
+
+    /// 이번 프레임의 궤적 변형. 노트·링·선·띠가 모두 같은 변형을 거쳐서 서로 어긋나지 않는다.
+    private struct Warp {
+        /// 갈라지는 세기
+        var split: CGFloat = 0
+        /// 끝난 자리바꿈 수와, 진행 중이거나 곧 시작할 자리바꿈의 시작까지 남은 박
+        var swapsDone = 0
+        var swaps: [CGFloat] = []
+        var active: Bool { split > 0.01 || swapsDone % 2 == 1 || !swaps.isEmpty }
+    }
+
+    private static let swapBeats: CGFloat = 2
+    /// 선 꼭대기는 링보다 이만큼 앞선 박의 모양이다. 그래서 교차점이 위에서 링으로 내려온다.
+    private static let swapLead: CGFloat = 2.5
+
+    /// TORMENT 이상은 선이 네 갈래로, 그 아래는 두 갈래로 갈라진다.
+    private lazy var branchSides: [CGFloat] =
+        ["torment", "special", "rorre"].contains(chart.level.difficulty) ? [-1, -0.5, 0.5, 1] : [-1, 1]
+
+    /// 궤적 연출의 한 박(초). 아주 빠른 곡은 두 박을 한 박으로 센다.
+    private var warpBeat: Double { 60 / max(chart.bpm, 1) * (chart.bpm > 170 ? 2 : 1) }
+
+    /// 궤적 연출은 채보가가 split·swap으로 적은 구간에만 넣는다. 자동으로는 넣지 않는다.
+    private lazy var warpSections: (split: [Section], swaps: [Double]) = {
+        let gimmicks = chart.level.gimmicks ?? []
+        let sections = { (kind: Gimmick.Kind) -> [Section] in
+            gimmicks.filter { $0.kind == kind }.map { ($0.t, $0.t1 ?? $0.t + 8, $0.power ?? 1) }
         }
-        let radians = angle * .pi / 180
-        var zoom = 1 + power * (0.014 * strength + highlight * (0.05 + 0.04 * strength))
-        // 기울어진 만큼 살짝 더 당겨서 화면 모서리가 비지 않게.
-        zoom += abs(sin(radians)) * 0.6
-        let pan = highlight * power * 14 * sin(CGFloat(beats) * .pi / 2)
+        return (sections(.split), cameraScale >= 1 ? swapTimes(in: sections(.swap)) : [])
+    }()
 
-        // 프레임 간격에 맞춰 부드럽게 따라간다.
-        let delta = cameraClock.map { min(max(now - $0, 0), 0.1) } ?? 1
-        cameraClock = now
-        let follow = CGFloat(1 - exp(-delta * 16))
-        stage.zRotation += (radians - stage.zRotation) * follow
-        stage.setScale(stage.xScale + (zoom - stage.xScale) * follow)
-        let currentPan = stage.position.x - size.width / 2
-        placeStage(pan: currentPan + (pan - currentPan) * follow)
+    /// 구간마다 8박(짧은 구간은 4박)에 한 번 자리를 바꾼다. 짝수 번만 바꿔서 끝나면 늘 제자리다.
+    private func swapTimes(in sections: [Section]) -> [Double] {
+        sections.flatMap { section -> [Double] in
+            let length = section.t1 - section.t0
+            let step = warpBeat * (length < warpBeat * 16 ? 4 : 8)
+            let times = Array(stride(from: section.t0, through: section.t1 - warpBeat * Double(GameScene.swapBeats),
+                                     by: step))
+            return Array(times.prefix(times.count / 2 * 2))
+        }.sorted()
+    }
+
+    private func updateWarp(now: Double) {
+        warp = Warp()
+        guard cameraScale > 0 else { return }
+        warp.split = CGFloat(weight(of: warpSections.split, at: now)) * cameraScale
+        for time in warpSections.swaps {
+            let ahead = CGFloat((time - now) / warpBeat)
+            if ahead <= -GameScene.swapBeats {
+                warp.swapsDone += 1
+            } else if ahead < GameScene.swapLead {
+                warp.swaps.append(ahead)
+            } else {
+                break
+            }
+        }
+    }
+
+    /// 판정선에서 height만큼 위, 가로 x인 자리가 변형된 뒤 화면 어디인지
+    private func warped(_ x: CGFloat, _ height: CGFloat) -> CGPoint {
+        guard warp.active else { return CGPoint(x: x, y: lineY + height) }
+        let rise = min(max(height / max(size.height - lineY, 1), 0), 1)
+        let center = size.width / 2
+        var point = CGPoint(x: x, y: lineY + height)
+        // 자리바꿈: 가운데를 축으로 반 바퀴 돈다. 위아래로도 벌어져서 동시 노트가 겹치지 않는다.
+        if warp.swapsDone % 2 == 1 || !warp.swaps.isEmpty {
+            var turns = CGFloat(warp.swapsDone)
+            for start in warp.swaps {
+                let t = min(max((rise * GameScene.swapLead - start) / GameScene.swapBeats, 0), 1)
+                turns += t * t * (3 - 2 * t)
+            }
+            let angle = turns * .pi
+            point.x = center + (x - center) * cos(angle)
+            point.y += (x - center) * sin(angle) * 0.35
+        }
+        // 줌인돼도 노트가 잘리지 않게 좌우를 조금 남긴다.
+        let margin = min(radius * 1.9, x, size.width - x)
+        point.x = min(max(point.x, margin), size.width - margin)
+        return point
+    }
+
+    /// 변형된 선과 갈라지는 가지를 그린다. 원래 곡선을 잘게 나눠 점마다 변형한다.
+    private func drawWarpedTrack(_ lane: Int, notes upcoming: [LiveNote], now: Double) {
+        let top = size.height - lineY + 40
+        var samples = [CGPoint(x: ringX[lane], y: 0)]
+        func extend(to end: CGPoint) {
+            let start = samples[samples.count - 1]
+            let rise = end.y - start.y
+            let steps = max(Int(min(rise, 40000) / 14), 2)
+            for step in 1...steps {
+                let t = CGFloat(step) / CGFloat(steps)
+                samples.append(CGPoint(x: start.x + (end.x - start.x) * t * t * (3 - 2 * t),
+                                       y: start.y + rise * (1.5 * t * (1 - t) + t * t * t)))
+                if samples[samples.count - 1].y > top { return }
+            }
+        }
+        for live in upcoming {
+            extend(to: CGPoint(x: x(live.note), y: gap(now, live.note.t)))
+            if samples[samples.count - 1].y > top { break }
+        }
+        if samples.count == 1 { extend(to: CGPoint(x: ringX[lane], y: top)) }
+
+        let path = CGMutablePath()
+        path.addLines(between: samples.map { warped($0.x, $0.y) })
+        lines[lane].path = path
+        glows[lane].path = path
+
+        // 가지: 링에서 갈라져 벌어졌다가 화면 위쪽에서 다시 합쳐진다.
+        guard warp.split > 0.01 else { branches[lane].path = nil; return }
+        let reach = (size.height - lineY) * 0.8
+        let spread = warp.split * size.width * 0.16
+        let split = CGMutablePath()
+        for side: CGFloat in branchSides {
+            let points = samples.filter { $0.y <= reach }.map { sample -> CGPoint in
+                var point = warped(sample.x, sample.y)
+                point.x += side * spread * sin(.pi * max(sample.y, 0) / reach)
+                return point
+            }
+            if points.count > 1 { split.addLines(between: points) }
+        }
+        branches[lane].path = split
+        branches[lane].alpha = min(warp.split * 0.8, 0.6)
+    }
+
+    /// 노트에 붙은 띠·짝 선·홀드 꼬리를 휜 궤적에 맞춘다. 연출이 끝난 프레임에는 곧은 모양으로 되돌린다.
+    private func bend(_ live: LiveNote, node: SKNode, now: Double, height: CGFloat) {
+        live.bent = warp.active
+        let origin = node.position
+        func strip(to endX: CGFloat, _ endHeight: CGFloat) -> CGPath {
+            let startX = x(live.note)
+            let visible = min(endHeight, size.height - lineY + 60)
+            let steps = warp.active ? max(Int((visible - height) / 14), 1) : 1
+            let last = warp.active ? max(visible, height) : endHeight
+            let path = CGMutablePath()
+            path.addLines(between: (0...steps).map { step in
+                let h = height + (last - height) * CGFloat(step) / CGFloat(steps)
+                let along = endHeight > height ? (h - height) / (endHeight - height) : 0
+                let point = warped(startX + (endX - startX) * along, h)
+                return CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+            })
+            return path
+        }
+        if let band = live.band, let next = live.nextStair, !band.isHidden {
+            band.path = strip(to: x(next), gap(now, next.t))
+        }
+        if let link = live.link, let partner = live.partner {
+            let other = warped(x(partner), height)
+            let dx = other.x - origin.x, dy = other.y - origin.y
+            let length = hypot(dx, dy)
+            let path = CGMutablePath()
+            if length > radius * 2 {
+                path.move(to: CGPoint(x: dx / length * radius, y: dy / length * radius))
+                path.addLine(to: CGPoint(x: dx * (1 - radius / length), y: dy * (1 - radius / length)))
+            }
+            link.path = path
+        }
+        if let bar = live.bar {
+            bar.isHidden = warp.active
+            if warp.active {
+                let curve = live.curve ?? {
+                    let curve = SKShapeNode()
+                    curve.strokeColor = bar.color
+                    curve.alpha = bar.alpha
+                    curve.lineWidth = radius * 0.9
+                    curve.lineCap = .round
+                    curve.lineJoin = .round
+                    curve.zPosition = bar.zPosition
+                    node.addChild(curve)
+                    live.curve = curve
+                    return curve
+                }()
+                curve.path = strip(to: x(live.note), max(gap(now, live.note.t + live.note.dur), height))
+            } else {
+                live.curve?.removeFromParent()
+                live.curve = nil
+            }
+        }
     }
 
     // MARK: - 판정선 연출
@@ -1569,7 +1753,7 @@ final class GameScene: SKScene {
     private func hideTrack() {
         rings.forEach { $0.isHidden = true }
         scanLine.isHidden = true
-        (lines + glows).forEach { $0.path = nil }
+        (lines + glows + branches).forEach { $0.path = nil }
     }
 
     private func position(_ live: LiveNote, now: Double) {
@@ -1582,14 +1766,14 @@ final class GameScene: SKScene {
         let held = live.state == .held
         // 인피니트 플라워는 판정선에 닿으면 터질 때까지 그 자리에 머문다.
         let stays = held || (live.kind == .flower && untilHit < 0)
-        node.position = CGPoint(x: x(live.note),
-                                y: stays ? lineY : lineY + gap(now, live.note.t))
+        node.position = warped(x(live.note), stays ? 0 : gap(now, live.note.t))
         node.alpha = stays ? 1 : fadeAlpha(y: node.position.y)
         if let bar = live.bar {
             let end = live.note.t + live.note.dur
             let width = mode == .flowing ? keyWidth * 0.55 : radius * 0.9
             bar.size = CGSize(width: width, height: max(width, held ? max(0, gap(now, end)) : gap(live.note.t, end)))
         }
+        if warp.active || live.bent { bend(live, node: node, now: now, height: stays ? 0 : gap(now, live.note.t)) }
     }
 
     private func remove(_ live: LiveNote) {
@@ -1599,6 +1783,9 @@ final class GameScene: SKScene {
         live.tail = nil
         live.bar = nil
         live.stairBand = nil
+        live.band = nil
+        live.link = nil
+        live.curve = nil
         live.parentHold = nil
         live.approachCircle = nil
         live.countLabel = nil
@@ -1627,7 +1814,7 @@ final class GameScene: SKScene {
         let needed = max(live.note.count ?? 1, 1)
         live.taps += 1
         live.countLabel?.text = "\(max(needed - live.taps, 0))"
-        let point = CGPoint(x: x(live.note), y: lineY)
+        let point = hitPoint(live.note)
         bloom(at: point, color: live.color, count: 4)
         if let head = live.node?.childNode(withName: "flower") {
             // 두드릴수록 부풀어 오른다.
@@ -1641,7 +1828,7 @@ final class GameScene: SKScene {
         let judgement = Judgement.flower(fraction: Double(live.taps) / Double(needed))
         if live.taps >= needed {
             keeper.burstFlower()
-            let point = CGPoint(x: x(live.note), y: lineY)
+            let point = hitPoint(live.note)
             for color in [live.color, .white, NoteArt.pairGold] {
                 bloom(at: point, color: color, count: 24)
             }
@@ -1887,7 +2074,7 @@ final class GameScene: SKScene {
                 // 동시에 나온 두 노트는 손가락에 가까운 쪽부터
                 let a = abs($0.note.t - time), b = abs($1.note.t - time)
                 if abs(a - b) > 0.005 { return a < b }
-                return abs(x($0.note) - local.x) < abs(x($1.note) - local.x)
+                return abs(hitPoint($0.note).x - local.x) < abs(hitPoint($1.note).x - local.x)
             }
         if let flower {
             // 꽃이 피기 전에는 바로 앞에 남은 노트를 먼저 친다. 그 노트가 꽃에 먹히지 않게.

@@ -142,9 +142,10 @@ final class SettingsViewController: UIViewController {
                               note("이 기기의 화면은 최대 \(maximum)fps · 무제한은 화면 최대치로 그립니다")]),
             section("채보 크기", [sizes]),
             section("카메라 연출", [camera,
-                                note("화면이 박자에 맞춰 기울고 줌인돼요. 어지러우면 약하게나 끄기로 바꾸세요")]),
+                                note("채보에 따라 화면이 기울거나 줌인돼요. 어지러우면 약하게나 끄기로 바꾸세요")]),
             section("개발자 베타", [codeRow, lockButton, betaStatus]),
             section("크레딧", Self.credits.map { credit($0.name, $0.role) }),
+            section("앱 정보", [credit("버전", Self.version)]),
         ], spacing: 22)
         stack.alignment = .fill
 
@@ -236,6 +237,14 @@ final class SettingsViewController: UIViewController {
 
     /// 스위치·슬라이더에 쓰는 보랏빛 물감
     private static let violet = UIColor(hex: 0x8a6fc9)
+
+    /// 예: "0.6 (빌드 2)". 프로젝트 설정의 버전을 그대로 읽는다.
+    private static let version: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (빌드 \(build))"
+    }()
 
     /// 만든 사람들
     static let credits: [(name: String, role: String)] = [
