@@ -1386,7 +1386,7 @@
                 "t": 76.9,
                 "type": "camera",
                 "dur": 0.5,
-                "zoom": 1.12,
+                "zoom": 1.05,
                 "angle": 0,
                 "x": 0,
                 "y": 0,
@@ -1422,7 +1422,7 @@
                 "t": 142.78,
                 "type": "camera",
                 "dur": 0.4,
-                "zoom": 1.08,
+                "zoom": 1.04,
                 "angle": 6,
                 "ease": "out"
               },
@@ -1430,16 +1430,18 @@
                 "t": 164.74,
                 "type": "camera",
                 "dur": 0.45,
-                "zoom": 1.15,
-                "angle": -6,
+                "zoom": 0.98,
+                "angle": -3,
+                "x": 0.015,
                 "ease": "out"
               },
               {
                 "t": 179.0,
                 "type": "camera",
                 "dur": 1.6,
-                "zoom": 1.1,
+                "zoom": 1.05,
                 "angle": 0,
+                "x": 0,
                 "ease": "smooth"
               },
               {
