@@ -130,6 +130,13 @@ final class GameScene: SKScene {
     private let calibrationStatus = GameScene.label("", size: 17)
     /// 판정선 아래에서 박자에 맞춰 밝아지는 빛
     private let beatGlow = SKSpriteNode()
+    /// 판정선을 감싸는 곡 색 빛. 박자·콤보·판정선 이동에 따라 굵어지고 밝아진다.
+    private let lineHalo = SKSpriteNode()
+    /// 콤보 달성·미스 때 판정선 전체가 번쩍이는 빛
+    private let lineFlare = SKSpriteNode()
+    private var lineRipples = 0
+    private var lastLineY: CGFloat = 0
+    private var lastMilestone = 0
     /// RORRE 음원 변조 타임라인 및 글리치 연출 노드
     private lazy var audioTimeline = chart.audioTimeline
     private var lastAudioMarker = -1
@@ -217,6 +224,18 @@ final class GameScene: SKScene {
         judgeLine.zPosition = -2
         judgeLine.isHidden = mode == .crowning
         addChild(judgeLine)
+        for (node, z) in [(lineHalo, CGFloat(-2.5)), (lineFlare, CGFloat(-2.4))] {
+            node.texture = GameScene.fadedLineTexture
+            node.size = CGSize(width: size.width, height: 12)
+            node.position = CGPoint(x: size.width / 2, y: lineY)
+            node.color = theme.accent
+            node.colorBlendFactor = 1
+            node.blendMode = .add
+            node.zPosition = z
+            node.isHidden = judgeLine.isHidden
+            addChild(node)
+        }
+        lineFlare.alpha = 0
 
         scanLine.color = .white
         scanLine.size = CGSize(width: size.width, height: 3)
@@ -414,6 +433,8 @@ final class GameScene: SKScene {
         rings.forEach { $0.isHidden = mode != .raining }
         judgeLine.isHidden = mode == .crowning || options.has(.ap)
         beatGlow.isHidden = options.has(.ap)
+        lineHalo.isHidden = judgeLine.isHidden
+        lineFlare.isHidden = judgeLine.isHidden
         scanLine.isHidden = mode != .crowning
         UIApplication.shared.isIdleTimerDisabled = true
     }
@@ -833,6 +854,8 @@ final class GameScene: SKScene {
         let lineHidden = options.has(.ap) || chart.isActive(.hideLine, at: now)
         judgeLine.isHidden = lineHidden
         beatGlow.isHidden = lineHidden
+        lineHalo.isHidden = lineHidden
+        lineFlare.isHidden = lineHidden
         fading = (options.has(.fadeIn) || chart.isActive(.fadeIn, at: now),
                   options.has(.fadeOut) || chart.isActive(.fadeOut, at: now))
         trackHidden = chart.isActive(.hideTrack, at: now)
@@ -1318,6 +1341,100 @@ final class GameScene: SKScene {
         let strength = CGFloat(max(0, 1 - beat * 3))
         beatGlow.alpha = 0.12 + 0.22 * strength
         rings.forEach { $0.setScale(1 + 0.08 * strength) }
+        animateLine(strength: strength, now: musicNow)
+    }
+
+    // MARK: - 판정선 연출
+
+    /// 콤보 단계: 0(50 미만) · 1(50~) · 2(100~) · 3(200~)
+    private var comboTier: CGFloat {
+        CGFloat(keeper.combo >= 200 ? 3 : keeper.combo >= 100 ? 2 : keeper.combo >= 50 ? 1 : 0)
+    }
+
+    /// 판정선이 박자에 맞춰 숨 쉬고, 콤보가 쌓일수록·판정선이 움직일수록 더 빛난다.
+    private func animateLine(strength: CGFloat, now: Double) {
+        guard !judgeLine.isHidden, !lite else { return }
+        let tier = comboTier
+        let motion = min(abs(lineY - lastLineY) * 0.5, 1)
+        lastLineY = lineY
+        judgeLine.size.height = 2 + 1.6 * strength + 0.4 * tier
+        lineHalo.position.y = lineY
+        lineFlare.position.y = lineY
+        lineHalo.size.height = 10 + 10 * strength + 5 * tier + 24 * motion
+        lineHalo.alpha = min(0.16 + 0.08 * tier + 0.3 * strength + 0.5 * motion, 1)
+        // 100콤보부터는 곡 색과 금빛 사이를 천천히 오간다.
+        if tier >= 2 {
+            let shimmer = CGFloat(0.5 + 0.5 * sin(now * 2.4))
+            lineHalo.color = theme.accent.mixed(with: GameScene.colors[3], shimmer * (tier - 1) * 0.5)
+        } else {
+            lineHalo.color = theme.accent
+        }
+    }
+
+    /// 노트를 친 자리에서 판정선을 따라 양옆으로 빛이 퍼진다.
+    private func rippleLine(at x: CGFloat, color: UIColor, perfect: Bool) {
+        guard mode == .raining, !judgeLine.isHidden, !lite, lineRipples < 12 else { return }
+        for direction: CGFloat in [-1, 1] {
+            let comet = SKSpriteNode(texture: GameScene.glowTexture)
+            comet.size = CGSize(width: perfect ? 90 : 60, height: perfect ? 8 : 6)
+            comet.color = perfect ? color.mixed(with: .white, 0.45) : color
+            comet.colorBlendFactor = 1
+            comet.blendMode = .add
+            comet.position = CGPoint(x: x, y: lineY)
+            comet.zPosition = -1.8
+            playLayer.addChild(comet)
+            lineRipples += 1
+            let edge = direction < 0 ? x : size.width - x
+            let move = SKAction.moveBy(x: direction * (edge + 40) * (perfect ? 1 : 0.6), y: 0, duration: 0.45)
+            move.timingMode = .easeOut
+            comet.run(.sequence([.group([move, .scaleX(to: 2, duration: 0.45), .fadeOut(withDuration: 0.45)]),
+                                 .run { [weak self] in self?.lineRipples -= 1 }, .removeFromParent()]))
+        }
+    }
+
+    /// 판정선 전체가 한 번 번쩍인다.
+    private func flareLine(color: UIColor, height: CGFloat, peak: CGFloat, duration: Double) {
+        guard !judgeLine.isHidden, !lite else { return }
+        lineFlare.removeAction(forKey: "flare")
+        lineFlare.color = color
+        lineFlare.size.height = height
+        lineFlare.alpha = peak
+        lineFlare.run(.fadeOut(withDuration: duration), withKey: "flare")
+    }
+
+    /// 50콤보마다 금빛이 판정선을 따라 왼쪽에서 오른쪽으로 훑고 지나간다.
+    private func sweepLine() {
+        guard mode == .raining, !judgeLine.isHidden, !lite else { return }
+        let gold = GameScene.colors[3]
+        flareLine(color: gold, height: 46, peak: 0.85, duration: 0.7)
+        let sweep = SKSpriteNode(texture: GameScene.glowTexture)
+        sweep.size = CGSize(width: 240, height: 22)
+        sweep.color = gold.mixed(with: .white, 0.35)
+        sweep.colorBlendFactor = 1
+        sweep.blendMode = .add
+        sweep.position = CGPoint(x: -120, y: lineY)
+        sweep.zPosition = -1.7
+        playLayer.addChild(sweep)
+        let move = SKAction.moveTo(x: size.width + 120, duration: 0.55)
+        move.timingMode = .easeInEaseOut
+        sweep.run(.sequence([move, .removeFromParent()]))
+        comboLabel.removeAction(forKey: "milestone")
+        comboLabel.run(.sequence([.scale(to: 1.3, duration: 0.08), .scale(to: 1, duration: 0.25)]),
+                       withKey: "milestone")
+    }
+
+    private func lineReactsTo(_ judgement: Judgement, at point: CGPoint, color: UIColor) {
+        if keeper.combo < lastMilestone { lastMilestone = 0 }
+        switch judgement {
+        case .miss:
+            flareLine(color: GameScene.colors[0], height: 26, peak: 0.75, duration: 0.35)
+        default:
+            rippleLine(at: point.x, color: color, perfect: judgement == .perfect)
+            if keeper.combo >= lastMilestone + 50, keeper.combo % 50 == 0 {
+                lastMilestone = keeper.combo
+                sweepLine()
+            }
+        }
     }
 
     private func hideTrack() {
@@ -1438,6 +1555,7 @@ final class GameScene: SKScene {
         judgeLabel.setScale(1.25)
         judgeLabel.run(.sequence([.scale(to: 1, duration: 0.08), .wait(forDuration: 0.35),
                                   .fadeOut(withDuration: 0.2)]))
+        lineReactsTo(judgement, at: point, color: live.color)
         if judgement != .miss {
             burst(at: point, color: live.color)
             bloom(at: point, color: live.color, count: judgement == .perfect ? 12 : 7)
