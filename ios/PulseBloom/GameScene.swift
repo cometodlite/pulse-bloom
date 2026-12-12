@@ -114,6 +114,13 @@ final class GameScene: SKScene {
     private let autoplay = Settings.autoplay || ProcessInfo.processInfo.arguments.contains("-autoplay")
 
     private let playLayer = SKNode()
+    /// 노트를 쳤을 때의 이펙트. 노트보다 아래에 그린다.
+    private lazy var effects = NoteEffects(radius: radius, sparse: chart.approach < 1, flat: mode == .flowing)
+    private var lastFrame = 0.0
+    /// 금빛 선을 이으려고 기억해 두는, 짝이 있는 노트를 마지막으로 친 시각과 자리
+    private var lastPairHit: (time: Double, point: CGPoint)?
+    /// 홀드를 놓치면 미스가 머리·꼬리로 두 번 나므로, 이펙트는 한 번만 보여준다.
+    private weak var lastMissed: LiveNote?
     /// 카메라 무대: 판정선·선·링·노트를 담고, 박자·하이라이트에 맞춰 기울고 줌인된다.
     /// 점수·콤보·일시정지 같은 HUD는 무대 밖(장면)에 두어 제자리에 있다.
     /// stage는 회전 중심에 놓이고, stageInner가 그만큼 되돌려서 안쪽 좌표는 화면 좌표와 같다.
@@ -291,6 +298,9 @@ final class GameScene: SKScene {
 
         tapTexture = noteTexture(filled: true)
         holdTexture = noteTexture(filled: false)
+        if chart.notes.contains(where: { $0.type == .swipe }) {
+            SKTexture.preload([sakuraLeft, sakuraRight]) {}
+        }
 
         // 점수는 오른쪽 위, 일시정지는 왼쪽 위, 콤보는 가운데
         let top = size.height - safeTop
@@ -354,6 +364,8 @@ final class GameScene: SKScene {
         pauseButton.isHidden = true
         menuLayer.zPosition = 20
         (glows + branches + lines + rings).forEach(stageInner.addChild)
+        effects.node.zPosition = -0.6
+        stageInner.addChild(effects.node)
         stageInner.addChild(playLayer)
         [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel, glitchLabel, glitchFlash,
          captionLabel, progressBar, songName, levelName, optionName, pauseButton, menuLayer].forEach(addChild)
@@ -384,6 +396,8 @@ final class GameScene: SKScene {
     private func startGame() {
         guard let player else { return }
         playLayer.removeAllChildren()
+        effects.clear()
+        lastPairHit = nil
         keeper = ScoreKeeper(notes: chart.notes, master: options.master)
         apFailed = false
         hitErrors = []
@@ -458,8 +472,8 @@ final class GameScene: SKScene {
         playLayer.alpha = 1
         pauseButton.isHidden = false
         rings.forEach { $0.isHidden = mode != .raining }
-        judgeLine.isHidden = mode == .crowning || options.has(.ap)
-        beatGlow.isHidden = options.has(.ap)
+        judgeLine.isHidden = mode == .crowning || hidesLine(at: position)
+        beatGlow.isHidden = hidesLine(at: position)
         lineHalo.isHidden = judgeLine.isHidden
         lineFlare.isHidden = judgeLine.isHidden
         scanLine.isHidden = mode != .crowning
@@ -607,6 +621,7 @@ final class GameScene: SKScene {
         dismissOverlay()
         hideTrack()
         playLayer.alpha = 0
+        effects.clear()
         setHUD(hidden: true)
         showCalibration(status: "시작을 누르고 소리에 맞춰 탭하세요")
     }
@@ -752,7 +767,7 @@ final class GameScene: SKScene {
             if perfWindow >= 5 {
                 NSLog("PERF t=%.0f fps=%.1f slow=%d worst=%.1fms update=%.2fms max=%.2fms nodes=%d clock=%.1fms",
                       player?.position() ?? 0, Double(perfFrames) / perfWindow, perfSlow, perfWorst * 1000,
-                      perfWork / Double(perfFrames) * 1000, perfWorkMax * 1000, playLayer.children.count,
+                      perfWork / Double(perfFrames) * 1000, perfWorkMax * 1000, playLayer.children.count + effects.count,
                       (CACurrentMediaTime() - currentTime) * 1000)
                 perfWindow = 0; perfFrames = 0; perfSlow = 0; perfWorst = 0; perfWork = 0; perfWorkMax = 0
             }
@@ -766,6 +781,9 @@ final class GameScene: SKScene {
             if hudDirty { applyHUD() }
             if perf { perfSample(currentTime, work: CACurrentMediaTime() - started) }
         }
+        // 마지막 노트의 이펙트가 결과 화면에서 굳지 않도록, 일시정지가 아니면 계속 움직인다.
+        if phase != .paused { effects.step(min(max(currentTime - lastFrame, 0), 0.05)) }
+        lastFrame = currentTime
         if let calibration {
             let now = CACurrentMediaTime()
             if now > calibration.endTime {
@@ -824,7 +842,7 @@ final class GameScene: SKScene {
                     live.lastTick = now
                     keeper.holdTick()
                     updateHUD()
-                    bloom(at: hitPoint(note), color: live.color, count: 2)
+                    effects.holdTick(at: hitPoint(note), color: live.color)
                 }
             }
             position(live, now: now)
@@ -870,6 +888,11 @@ final class GameScene: SKScene {
 
     private var fallSpeed: CGFloat { (size.height - baseLineY) / CGFloat(chart.approach) }
 
+    /// AP 옵션이나 기믹으로 판정선을 숨기는 때인지. 플로잉은 링이 없어 판정선이 유일한 기준이므로 숨기지 않는다.
+    private func hidesLine(at now: Double) -> Bool {
+        mode != .flowing && (options.has(.ap) || chart.isActive(.hideLine, at: now))
+    }
+
     /// 채보 기믹·채보 모드를 이번 프레임에 반영한다: 판정선 높이, 판정선·선·링 숨김, 페이드.
     private func updateStage(now: Double) {
         guard mode != .crowning else { return }
@@ -880,7 +903,7 @@ final class GameScene: SKScene {
             for ring in rings { ring.position.y = lineY }
         }
         updateWarp(now: now)
-        let lineHidden = options.has(.ap) || chart.isActive(.hideLine, at: now)
+        let lineHidden = hidesLine(at: now)
         judgeLine.isHidden = lineHidden
         beatGlow.isHidden = lineHidden
         lineHalo.isHidden = lineHidden
@@ -1070,8 +1093,7 @@ final class GameScene: SKScene {
             head.zPosition = 0.1
             node.addChild(head)
         case .swipe:
-            let head = SKSpriteNode(texture: NoteArt.sakura(radius: radius,
-                                                            direction: live.note.dir ?? .right))
+            let head = SKSpriteNode(texture: live.note.dir == .left ? sakuraLeft : sakuraRight)
             head.size = CGSize(width: radius * 4, height: radius * 4)
             node.addChild(head)
         case .flower:
@@ -1814,8 +1836,7 @@ final class GameScene: SKScene {
         let needed = max(live.note.count ?? 1, 1)
         live.taps += 1
         live.countLabel?.text = "\(max(needed - live.taps, 0))"
-        let point = hitPoint(live.note)
-        bloom(at: point, color: live.color, count: 4)
+        effects.flowerTap(at: hitPoint(live.note), color: live.color)
         if let head = live.node?.childNode(withName: "flower") {
             // 두드릴수록 부풀어 오른다.
             head.setScale(1 + 0.5 * CGFloat(live.taps) / CGFloat(needed))
@@ -1828,10 +1849,7 @@ final class GameScene: SKScene {
         let judgement = Judgement.flower(fraction: Double(live.taps) / Double(needed))
         if live.taps >= needed {
             keeper.burstFlower()
-            let point = hitPoint(live.note)
-            for color in [live.color, .white, NoteArt.pairGold] {
-                bloom(at: point, color: color, count: 24)
-            }
+            effects.flowerBloom(at: hitPoint(live.note), color: live.color)
             let bonus = GameScene.label("BONUS +\(ScoreKeeper.flowerBonus.formatted())", size: 22,
                                         color: NoteArt.pairGold, font: "AvenirNext-Heavy")
             bonus.position = CGPoint(x: size.width / 2, y: lineY + 170)
@@ -1872,30 +1890,35 @@ final class GameScene: SKScene {
         judgeLabel.run(.sequence([.scale(to: 1, duration: 0.08), .wait(forDuration: 0.35),
                                   .fadeOut(withDuration: 0.2)]))
         lineReactsTo(judgement, at: point, color: live.color)
-        if judgement != .miss {
-            burst(at: point, color: live.color)
-            bloom(at: point, color: live.color, count: judgement == .perfect ? 12 : 7)
-        }
+        showEffect(judgement, live, at: point)
     }
 
-    /// 판정 순간 퍼지는 테두리. 레이닝은 마름모, 크라우닝은 원.
-    private func burst(at point: CGPoint, color: UIColor) {
-        // 테두리 모양은 한 번 그려 둔 텍스처를 색만 바꿔 쓴다.
-        let diamond = SKSpriteNode(texture: burstTexture)
-        diamond.color = color
-        diamond.colorBlendFactor = 1
-        diamond.position = point
-        diamond.zRotation = mode == .raining ? .pi / 4 : 0
-        if mode == .flowing {
-            // 플로잉: 판정선에서 물결처럼 납작하게 퍼진다.
-            diamond.run(.sequence([.group([.scaleX(to: 2.6, y: 1.6, duration: 0.45),
-                                           .fadeOut(withDuration: 0.45)]), .removeFromParent()]))
+    /// 노트 종류와 판정에 맞는 이펙트를 보여준다.
+    private func showEffect(_ judgement: Judgement, _ live: LiveNote, at point: CGPoint) {
+        guard judgement != .miss else {
+            if lastMissed !== live { effects.miss(at: point) }
+            lastMissed = live
             return
         }
-        playLayer.addChild(diamond)
-        let grow = SKAction.scale(to: 2.2, duration: 0.35)
-        grow.timingMode = .easeOut
-        diamond.run(.sequence([.group([grow, .fadeOut(withDuration: 0.35)]), .removeFromParent()]))
+        let perfect = judgement == .perfect
+        // 홀드는 머리를 판정한 뒤에 held가 되므로, held면 꼬리 판정이다.
+        let isTail = live.state == .held
+        switch live.kind {
+        case .tap: effects.tap(at: point, color: live.color, perfect: perfect)
+        case .hold where isTail: effects.holdEnd(at: point, color: live.color, perfect: perfect)
+        case .hold: effects.holdStart(at: point, color: live.color, perfect: perfect)
+        case .stair:
+            let dx = live.nextStair.map { x($0) - x(live.note) } ?? 0
+            effects.stair(at: point, color: live.color, direction: abs(dx) < 1 ? 0 : dx > 0 ? 1 : -1, perfect: perfect)
+        case .swipe: effects.swipe(at: point, direction: live.note.dir == .left ? -1 : 1, perfect: perfect)
+        case .flow: effects.flow(at: point, color: live.color)
+        // 개화는 finishFlower에서 보여준다.
+        case .flower: break
+        }
+        if live.partner != nil, !isTail {
+            if let last = lastPairHit, abs(last.time - live.note.t) < 0.01 { effects.pair(from: last.point, to: point) }
+            lastPairHit = (live.note.t, point)
+        }
     }
 
     /// 홀드 꼬리: 위아래가 둥근 막대. 가운데만 늘려서 길이를 바꾼다.
@@ -1905,22 +1928,6 @@ final class GameScene: SKScene {
         let image = UIGraphicsImageRenderer(size: size).image { _ in
             UIColor.white.setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: width / 2).fill()
-        }
-        return SKTexture(image: image)
-    }()
-
-    /// 판정 테두리: 레이닝은 (45도 돌린) 정사각형, 크라우닝은 원
-    private lazy var burstTexture: SKTexture = {
-        let side = mode == .raining ? radius * 2 : radius * 2.5
-        let width = mode == .flowing ? keyWidth : side
-        let height = mode == .flowing ? radius * 1.1 : side
-        let size = CGSize(width: width + 4, height: height + 4)
-        let image = UIGraphicsImageRenderer(size: size).image { _ in
-            let rect = CGRect(x: 2, y: 2, width: width, height: height)
-            let path = mode == .raining ? UIBezierPath(rect: rect) : UIBezierPath(ovalIn: rect)
-            path.lineWidth = 3
-            UIColor.white.setStroke()
-            path.stroke()
         }
         return SKTexture(image: image)
     }()
@@ -1948,37 +1955,12 @@ final class GameScene: SKScene {
         }
         return SKTexture(image: image)
     }
+    /// 스와이프 벚꽃. 그리는 데 한 프레임 넘게 걸려서, 나올 때마다가 아니라 곡을 시작할 때 한 번만 그린다.
+    private lazy var sakuraLeft = NoteArt.sakura(radius: radius, direction: .left)
+    private lazy var sakuraRight = NoteArt.sakura(radius: radius, direction: .right)
     private lazy var keyTexture = keyImage(height: radius * 0.75, filled: true, glow: true)
     private lazy var keyHoldTexture = keyImage(height: radius * 0.75, filled: false, glow: true)
     private lazy var keyFlowTexture = keyImage(height: radius * 0.35, filled: true, glow: false)
-
-    /// 꽃잎은 같은 텍스처를 돌려 써서, 노트가 빽빽한 채보에서도 가볍게 그린다.
-    private static let petalTexture: SKTexture = {
-        let size = CGSize(width: 24, height: 24)
-        let image = UIGraphicsImageRenderer(size: size).image { context in
-            UIColor.white.setFill()
-            context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: size))
-        }
-        return SKTexture(image: image)
-    }()
-
-    private func bloom(at point: CGPoint, color: UIColor, count: Int) {
-        // 빠른 채보에서는 노트를 가리지 않게 꽃잎을 줄인다.
-        for _ in 0..<(chart.approach < 1 ? (count + 1) / 2 : count) {
-            let petal = SKSpriteNode(texture: GameScene.petalTexture)
-            let diameter = CGFloat.random(in: 4...12)
-            petal.size = CGSize(width: diameter, height: diameter)
-            petal.color = color
-            petal.colorBlendFactor = 1
-            petal.position = point
-            playLayer.addChild(petal)
-            let angle = CGFloat.random(in: 0..<(2 * .pi))
-            let distance = CGFloat.random(in: 40...120)
-            let move = SKAction.moveBy(x: cos(angle) * distance, y: sin(angle) * distance, duration: 0.55)
-            move.timingMode = .easeOut
-            petal.run(.sequence([.group([move, .fadeOut(withDuration: 0.55)]), .removeFromParent()]))
-        }
-    }
 
     private func updateHUD() { hudDirty = true }
 
