@@ -123,6 +123,13 @@ final class SettingsViewController: UIViewController {
             Settings.noteSize = Settings.NoteSize(rawValue: sizes.selectedSegmentIndex) ?? .medium
         }, for: .valueChanged)
 
+        // 카메라 연출
+        let camera = UISegmentedControl(items: Settings.CameraMotion.allCases.map(\.title))
+        camera.selectedSegmentIndex = Settings.cameraMotion.rawValue
+        camera.addAction(UIAction { _ in
+            Settings.cameraMotion = Settings.CameraMotion(rawValue: camera.selectedSegmentIndex) ?? .full
+        }, for: .valueChanged)
+
         let stack = UI.column([
             title,
             section("효과음", [row("터치 효과음", hitSwitch), row("효과음 크기", effectSlider)]),
@@ -134,6 +141,8 @@ final class SettingsViewController: UIViewController {
             section("프레임", [frames,
                               note("이 기기의 화면은 최대 \(maximum)fps · 무제한은 화면 최대치로 그립니다")]),
             section("채보 크기", [sizes]),
+            section("카메라 연출", [camera,
+                                note("화면이 박자에 맞춰 기울고 줌인돼요. 어지러우면 약하게나 끄기로 바꾸세요")]),
             section("개발자 베타", [codeRow, lockButton, betaStatus]),
             section("크레딧", Self.credits.map { credit($0.name, $0.role) }),
         ], spacing: 22)

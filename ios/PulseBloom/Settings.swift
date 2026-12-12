@@ -79,6 +79,19 @@ enum Settings {
         }
     }
 
+    /// 카메라 연출 세기. 멀미가 나면 줄이거나 끌 수 있다.
+    enum CameraMotion: Int, CaseIterable {
+        case off, weak, full
+
+        var title: String { ["끄기", "약하게", "켜기"][rawValue] }
+        var scale: CGFloat { [0, 0.45, 1][rawValue] }
+    }
+
+    static var cameraMotion: CameraMotion {
+        get { (store.object(forKey: "cameraMotion") as? Int).flatMap(CameraMotion.init) ?? .full }
+        set { store.set(newValue.rawValue, forKey: "cameraMotion") }
+    }
+
     enum NoteSize: Int, CaseIterable {
         case small, medium, large
 

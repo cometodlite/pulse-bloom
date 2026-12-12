@@ -107,6 +107,12 @@ final class GameScene: SKScene {
     private let autoplay = Settings.autoplay || ProcessInfo.processInfo.arguments.contains("-autoplay")
 
     private let playLayer = SKNode()
+    /// 카메라 무대: 판정선·선·링·노트를 담고, 박자·하이라이트에 맞춰 기울고 줌인된다.
+    /// 점수·콤보·일시정지 같은 HUD는 무대 밖(장면)에 두어 제자리에 있다.
+    /// stage는 회전 중심에 놓이고, stageInner가 그만큼 되돌려서 안쪽 좌표는 화면 좌표와 같다.
+    private let stage = SKNode()
+    private let stageInner = SKNode()
+    private var cameraClock: Double?
     private let menuLayer = SKNode()
     private let scoreLabel = GameScene.label("", size: 26, font: "AvenirNext-Medium")
     private let accuracyLabel = GameScene.label("", size: 12, color: UIColor.white.withAlphaComponent(0.6),
@@ -208,6 +214,8 @@ final class GameScene: SKScene {
         background.zPosition = -10
         addChild(background)
         if !lite { addDriftingLights() }
+        addChild(stage)
+        stage.addChild(stageInner)
 
         beatGlow.texture = GameScene.glowTexture
         beatGlow.size = CGSize(width: size.width * 1.6, height: 180)
@@ -216,14 +224,14 @@ final class GameScene: SKScene {
         beatGlow.alpha = 0.15
         beatGlow.position = CGPoint(x: size.width / 2, y: lineY)
         beatGlow.zPosition = -3
-        addChild(beatGlow)
+        stageInner.addChild(beatGlow)
 
         judgeLine.texture = GameScene.fadedLineTexture
         judgeLine.size = CGSize(width: size.width, height: 2)
         judgeLine.position = CGPoint(x: size.width / 2, y: lineY)
         judgeLine.zPosition = -2
         judgeLine.isHidden = mode == .crowning
-        addChild(judgeLine)
+        stageInner.addChild(judgeLine)
         for (node, z) in [(lineHalo, CGFloat(-2.5)), (lineFlare, CGFloat(-2.4))] {
             node.texture = GameScene.fadedLineTexture
             node.size = CGSize(width: size.width, height: 12)
@@ -233,7 +241,7 @@ final class GameScene: SKScene {
             node.blendMode = .add
             node.zPosition = z
             node.isHidden = judgeLine.isHidden
-            addChild(node)
+            stageInner.addChild(node)
         }
         lineFlare.alpha = 0
 
@@ -242,7 +250,7 @@ final class GameScene: SKScene {
         scanLine.position = CGPoint(x: size.width / 2, y: scanY(0))
         scanLine.zPosition = 5
         scanLine.isHidden = true
-        addChild(scanLine)
+        stageInner.addChild(scanLine)
 
         for lane in 0..<GameScene.maxLines {
             let line = lines[lane], glow = glows[lane], ring = rings[lane]
@@ -328,9 +336,10 @@ final class GameScene: SKScene {
         }
         pauseButton.isHidden = true
         menuLayer.zPosition = 20
-        (glows + lines + rings).forEach(addChild)
+        (glows + lines + rings).forEach(stageInner.addChild)
+        stageInner.addChild(playLayer)
         [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel, glitchLabel, glitchFlash,
-         captionLabel, progressBar, songName, levelName, optionName, pauseButton, playLayer, menuLayer].forEach(addChild)
+         captionLabel, progressBar, songName, levelName, optionName, pauseButton, menuLayer].forEach(addChild)
     }
 
     /// 배경에서 천천히 떠오르는 물감 방울
@@ -386,6 +395,7 @@ final class GameScene: SKScene {
         judgeLabel.removeAllActions()
         judgeLabel.text = ""
         progressBar.size.width = 0
+        resetCamera()
         showTitleCard()
         play(player, from: -(chart.approach + 2))
     }
@@ -811,6 +821,7 @@ final class GameScene: SKScene {
         updateSpeedLines(now: now)
         updateAudioGlitch(now: now)
         pulse(now: now)
+        updateCamera(now: now)
         progressBar.size.width = size.width * CGFloat(min(max(now / chart.duration, 0), 1))
 
         // 튜토리얼 자막은 레이닝 모드의 조작을 설명한다.
@@ -1344,6 +1355,124 @@ final class GameScene: SKScene {
         animateLine(strength: strength, now: musicNow)
     }
 
+    // MARK: - 카메라 연출
+
+    /// 카메라 세기 0...1. 레벨 숫자로 정하고, 고난이도(TORMENT·SPECIAL·RORRE)는 더 세게,
+    /// 그 아래 난이도는 플레이를 방해하지 않게 절제한다. 설정(켜기·약하게·끄기)을 곱한다.
+    private lazy var cameraPower: CGFloat = {
+        guard mode == .raining, !startsInCalibration else { return 0 }
+        let level = CGFloat(chart.level.level)
+        var power = min(max((level - 3) / 10, 0.12), 1)
+        if ["torment", "special", "rorre"].contains(chart.level.difficulty.lowercased()) {
+            power = max(power, 0.75)
+        } else {
+            power = min(power, 0.4)
+        }
+        return power * Settings.cameraMotion.scale
+    }()
+
+    /// 하이라이트 구간 (시작, 끝, 세기). 채보의 camera 기믹이 있으면 그것을, 없으면 노트가 몰린 구간을 쓴다.
+    private lazy var highlights: [(t0: Double, t1: Double, power: Double)] = {
+        let authored = (chart.level.gimmicks ?? []).filter { $0.kind == .camera }
+        if !authored.isEmpty {
+            return authored.map { ($0.t, $0.t1 ?? $0.t + 8, $0.power ?? 1) }
+        }
+        // 4박 단위로 노트 수를 세어, 상위 25%(중앙값의 1.1배 이상)인 칸이 8박 이상 이어지면 하이라이트로.
+        // 한 칸쯤 잠깐 비는 건 같은 구간으로 본다.
+        let beat = 60 / max(chart.bpm, 1)
+        let bin = beat * 4
+        let count = Int(ceil(chart.duration / bin)) + 1
+        guard count > 4 else { return [] }
+        var bins = [Int](repeating: 0, count: count)
+        for note in chart.notes {
+            let index = Int((note.t - chart.offset) / bin)
+            if index >= 0, index < count { bins[index] += 1 }
+        }
+        let filled = bins.filter { $0 > 0 }.sorted()
+        guard !filled.isEmpty else { return [] }
+        let median = Double(filled[filled.count / 2])
+        let top = Double(filled[min(Int(Double(filled.count) * 0.75), filled.count - 1)])
+        let threshold = max(top, median * 1.1, 4)
+        var result: [(Double, Double, Double)] = []
+        var start: Int?
+        var last = 0
+        for index in 0...count {
+            if index < count, Double(bins[index]) >= threshold {
+                if start == nil { start = index }
+                last = index
+            } else if let first = start, index - last > 1 || index == count {
+                if last + 1 - first >= 2 {
+                    result.append((chart.offset + Double(first) * bin, chart.offset + Double(last + 1) * bin, 1))
+                }
+                start = nil
+            }
+        }
+        return result
+    }()
+
+    /// 하이라이트 세기 0...power. 들어가고 나올 때 1박에 걸쳐 부드럽게.
+    private func highlightWeight(at time: Double) -> Double {
+        let beat = 60 / max(chart.bpm, 1)
+        var weight = 0.0
+        for section in highlights where time > section.t0 - beat && time < section.t1 + beat {
+            let enter = min(max((time - section.t0 + beat) / beat, 0), 1)
+            let leave = min(max((section.t1 + beat - time) / beat, 0), 1)
+            let ramp = min(enter, leave)
+            weight = max(weight, ramp * ramp * (3 - 2 * ramp) * section.power)
+        }
+        return weight
+    }
+
+    private func resetCamera() {
+        cameraClock = nil
+        stage.zRotation = 0
+        stage.setScale(1)
+        placeStage(pan: 0)
+    }
+
+    private func placeStage(pan: CGFloat) {
+        // 판정선 조금 위를 중심으로 돌려, 링은 크게 벗어나지 않고 위쪽 노트 길이 크게 휘어 보이게.
+        let pivot = CGPoint(x: size.width / 2, y: lineY + (size.height - lineY) * 0.3)
+        stage.position = CGPoint(x: pivot.x + pan, y: pivot.y)
+        stageInner.position = CGPoint(x: -pivot.x, y: -pivot.y)
+    }
+
+    /// 박자마다 살짝 줌인, 하이라이트에서는 좌우로 크게 기울고 줌인, 고난이도는 박마다 회전을 툭 친다.
+    private func updateCamera(now: Double) {
+        guard cameraPower > 0, !lite else { return }
+        let musicNow = audioTimeline?.position(at: now) ?? now
+        let beats = (musicNow - chart.offset) * chart.bpm / 60
+        let fraction = beats - floor(beats)
+        let strength = beats < 0 ? 0 : CGFloat(max(0, 1 - fraction * 3))
+        let power = cameraPower
+        let highlight = CGFloat(highlightWeight(at: musicNow))
+
+        // 평소: 16박에 한 번 아주 느리게 흔들린다.
+        var angle = power * 0.9 * sin(CGFloat(beats) * .pi / 8)
+        // 하이라이트: 2박마다 좌우로 기운다.
+        angle += highlight * power * 6.5 * sin(CGFloat(beats) * .pi / 2)
+        // 고난이도 하이라이트: 박마다 반대 방향으로 툭 튀었다 돌아온다.
+        if power > 0.6 {
+            let side: CGFloat = Int(floor(beats)) % 2 == 0 ? 1 : -1
+            let kick = pow(1 - CGFloat(fraction), 3)
+            angle += highlight * (power - 0.6) * 12 * kick * side
+        }
+        let radians = angle * .pi / 180
+        var zoom = 1 + power * (0.014 * strength + highlight * (0.05 + 0.04 * strength))
+        // 기울어진 만큼 살짝 더 당겨서 화면 모서리가 비지 않게.
+        zoom += abs(sin(radians)) * 0.6
+        let pan = highlight * power * 14 * sin(CGFloat(beats) * .pi / 2)
+
+        // 프레임 간격에 맞춰 부드럽게 따라간다.
+        let delta = cameraClock.map { min(max(now - $0, 0), 0.1) } ?? 1
+        cameraClock = now
+        let follow = CGFloat(1 - exp(-delta * 16))
+        stage.zRotation += (radians - stage.zRotation) * follow
+        stage.setScale(stage.xScale + (zoom - stage.xScale) * follow)
+        let currentPan = stage.position.x - size.width / 2
+        placeStage(pan: currentPan + (pan - currentPan) * follow)
+    }
+
     // MARK: - 판정선 연출
 
     /// 콤보 단계: 0(50 미만) · 1(50~) · 2(100~) · 3(200~)
@@ -1735,6 +1864,8 @@ final class GameScene: SKScene {
         })
         // 레이닝: 화면 어디를 눌러도 타이밍이 가장 가까운 노트를 친다.
         // 크라우닝: 손가락이 그 원 위에 있어야 한다.
+        // 카메라가 기울어 있어도 무대 안 좌표로 바꿔 가로 위치를 비교한다.
+        let local = stageInner.convert(location, from: self)
         let target = onScreen
             .filter { $0.state == .visible && abs($0.note.t - time) <= Judgement.missWindow }
             .filter {
@@ -1756,7 +1887,7 @@ final class GameScene: SKScene {
                 // 동시에 나온 두 노트는 손가락에 가까운 쪽부터
                 let a = abs($0.note.t - time), b = abs($1.note.t - time)
                 if abs(a - b) > 0.005 { return a < b }
-                return abs(x($0.note) - location.x) < abs(x($1.note) - location.x)
+                return abs(x($0.note) - local.x) < abs(x($1.note) - local.x)
             }
         if let flower {
             // 꽃이 피기 전에는 바로 앞에 남은 노트를 먼저 친다. 그 노트가 꽃에 먹히지 않게.

@@ -68,12 +68,16 @@ struct Gimmick: Decodable {
         case fadeIn
         /// [t, t1) 동안 노트가 화면 중반에서 사라진다
         case fadeOut
+        /// [t, t1) 동안 카메라 하이라이트: 화면이 박자에 맞춰 크게 기울고 줌인된다. power로 세기 조절(기본 1).
+        /// 채보에 camera가 하나라도 있으면 자동 하이라이트 대신 이것만 쓴다.
+        case camera
     }
     let t: Double
     let type: String
     let t1: Double?
     let y: Double?
     let dur: Double?
+    let power: Double?
 
     var kind: Kind? { Kind(rawValue: type) }
 }
