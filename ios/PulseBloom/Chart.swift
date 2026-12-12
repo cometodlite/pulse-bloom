@@ -54,6 +54,30 @@ struct Scroll {
     }
 }
 
+/// 채보 기믹. 채보마다 골라 넣어 난이도를 조절한다 (필수 아님).
+/// 모르는 type은 무시해서, 새 기믹을 넣은 채보도 예전 앱에서 열린다.
+struct Gimmick: Decodable {
+    enum Kind: String {
+        /// [t, t1) 동안 판정선을 숨긴다. 판정은 그대로, 링(원)만 보인다.
+        case hideLine
+        /// [t, t1) 동안 선과 링까지 숨긴다. 노트만 보인다.
+        case hideTrack
+        /// t부터 dur초 동안 판정선을 높이 y(화면 아래 0 ~ 위 1, 기본 0.18)로 옮긴다. 노트도 같이 움직인다.
+        case moveLine
+        /// [t, t1) 동안 노트가 화면 중반에서 나타난다
+        case fadeIn
+        /// [t, t1) 동안 노트가 화면 중반에서 사라진다
+        case fadeOut
+    }
+    let t: Double
+    let type: String
+    let t1: Double?
+    let y: Double?
+    let dur: Double?
+
+    var kind: Kind? { Kind(rawValue: type) }
+}
+
 struct Caption: Decodable {
     let t0: Double
     let t1: Double
@@ -72,6 +96,8 @@ struct Difficulty: Decodable {
     let audio: [AudioSegment]?
     /// RORRE에서 스킵·되감기로 플레이 길이가 원본 음원과 달라질 때 쓰는 길이(초)
     let duration: Double?
+    /// 채보 기믹 (판정선 숨김·이동, 페이드 등)
+    let gimmicks: [Gimmick]?
 
     var name: String { difficulty.uppercased() }
     var isSpecial: Bool { difficulty == "special" }
@@ -142,5 +168,28 @@ struct Chart {
     func lineCount(at time: Double) -> Int {
         let count = (level.lines ?? []).last { $0.t <= time }?.count ?? Chart.defaultLineCount
         return min(max(count, 1), 4)
+    }
+
+    /// 레이닝 판정선의 기본 높이 (화면 높이에 대한 비율)
+    static let baseLineHeight = 0.18
+
+    /// 이 시각에 켜져 있는 구간 기믹인지
+    func isActive(_ kind: Gimmick.Kind, at time: Double) -> Bool {
+        (level.gimmicks ?? []).contains { $0.kind == kind && $0.t <= time && time < ($0.t1 ?? .infinity) }
+    }
+
+    var movesLine: Bool { (level.gimmicks ?? []).contains { $0.kind == .moveLine } }
+
+    /// moveLine 기믹을 반영한 판정선 높이 (0 = 화면 아래, 1 = 위)
+    func lineHeight(at time: Double) -> Double {
+        var y = Chart.baseLineHeight
+        for move in (level.gimmicks ?? []).lazy.filter({ $0.kind == .moveLine }) where move.t <= time {
+            let target = min(max(move.y ?? Chart.baseLineHeight, 0.08), 0.7)
+            let progress = (move.dur ?? 0) > 0 ? min((time - move.t) / move.dur!, 1) : 1
+            // 천천히 출발해 천천히 멈춘다
+            let eased = progress * progress * (3 - 2 * progress)
+            y += (target - y) * eased
+        }
+        return y
     }
 }

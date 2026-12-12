@@ -81,7 +81,7 @@ final class PauseOverlay: Overlay {
 }
 
 final class ResultOverlay: Overlay {
-    init(chart: Chart, keeper: ScoreKeeper, notices: [String], wide: Bool = false,
+    init(chart: Chart, keeper: ScoreKeeper, tag: String = "", notices: [String], wide: Bool = false,
          retry: @escaping () -> Void, calibrate: @escaping () -> Void, quit: @escaping () -> Void) {
         super.init(wide: wide)
         let theme = SongTheme.of(chart.song.id)
@@ -98,15 +98,22 @@ final class ResultOverlay: Overlay {
                              color: chart.level.color.pigment)
         let grade = UI.label(keeper.grade, size: wide ? 80 : 104, weight: .heavy, color: theme.accent.pigment, serif: true)
         let badge = keeper.isAllPerfect ? "ALL PERFECT" : keeper.isFullCombo ? "FULL COMBO" : ""
-        let score = UI.label(keeper.finalScore.formatted(), size: wide ? 38 : 46, weight: .light, serif: true)
-        [song, level, grade].forEach(content.addArrangedSubview)
+        let score = UI.label(keeper.scoreText, size: wide ? 38 : 46, weight: .light, serif: true)
+        [song, level].forEach(content.addArrangedSubview)
+        if !tag.isEmpty {
+            // 마스터 기록 도전·채보 모드
+            let label = UI.label(size: 11, weight: .heavy, color: keeper.master ? NoteArt.pairGold.pigment : Theme.ink)
+            label.attributedText = NSAttributedString(string: tag, attributes: [.kern: 2])
+            content.addArrangedSubview(label)
+        }
+        content.addArrangedSubview(grade)
         if !badge.isEmpty {
             let label = UI.label(size: 13, weight: .heavy)
             label.attributedText = NSAttributedString(string: badge, attributes: [.kern: 3])
             content.addArrangedSubview(label)
         }
         content.addArrangedSubview(score)
-        let bonus = keeper.bonus > 0 ? ["플라워 보너스 +\(keeper.bonus.formatted())"] : []
+        let bonus = keeper.bonus > 0 && !keeper.master ? ["플라워 보너스 +\(keeper.bonus.formatted())"] : []
         for notice in bonus + notices {
             content.addArrangedSubview(UI.label(notice, size: 14, weight: .medium, color: theme.accent.pigment))
         }

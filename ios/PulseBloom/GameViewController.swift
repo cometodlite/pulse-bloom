@@ -8,9 +8,11 @@ final class GameViewController: UIViewController {
 
     private let startsInCalibration: Bool
     private let mode: GameMode
+    private let options: PlayOptions
 
-    init(chart: Chart, startsInCalibration: Bool, mode: GameMode) {
+    init(chart: Chart, startsInCalibration: Bool, mode: GameMode, options: PlayOptions = .none) {
         self.chart = chart
+        self.options = options
         self.startsInCalibration = startsInCalibration
         self.mode = mode
         super.init(nibName: nil, bundle: nil)
@@ -44,7 +46,8 @@ final class GameViewController: UIViewController {
                               safeArea: view.safeAreaInsets,
                               chart: chart,
                               mode: mode,
-                              startsInCalibration: startsInCalibration)
+                              startsInCalibration: startsInCalibration,
+                              options: options)
         scene.scaleMode = .resizeFill
         scene.onExit = { [weak self] in self?.dismiss(animated: true) }
         skView.presentScene(scene)
@@ -53,12 +56,14 @@ final class GameViewController: UIViewController {
 
     func interrupt() { scene?.interrupt() }
 
-    static func make(song: Song, level: Difficulty, calibrating: Bool, mode: GameMode = .raining) -> GameViewController {
+    static func make(song: Song, level: Difficulty, calibrating: Bool, mode: GameMode = .raining,
+                     options: PlayOptions = .none) -> GameViewController {
         // 크라우닝은 다듬을 때까지 `-crowning` 실행 인자로만 켠다.
         let mode = ProcessInfo.processInfo.arguments.contains("-crowning") ? .crowning
             : ProcessInfo.processInfo.arguments.contains("-flowing") ? .flowing : mode
         let game = GameViewController(chart: Chart(song: song, level: level),
-                                      startsInCalibration: calibrating, mode: calibrating ? .raining : mode)
+                                      startsInCalibration: calibrating, mode: calibrating ? .raining : mode,
+                                      options: calibrating ? .none : options)
         game.modalPresentationStyle = .fullScreen
         game.modalTransitionStyle = .crossDissolve
         return game

@@ -138,21 +138,35 @@ final class GameScene: SKScene {
     private var tapTexture = SKTexture()
     private var holdTexture = SKTexture()
 
-    private var lineY: CGFloat { size.height * (mode == .flowing ? 0.2 : 0.18) }
+    /// 판정선 높이. 채보의 moveLine 기믹이 있으면 매 프레임 바뀐다.
+    private var lineY: CGFloat = 0
+    /// 기믹이 없을 때의 판정선 높이. 노트가 떨어지는 속도는 이 높이로 정한다.
+    private var baseLineY: CGFloat { size.height * (mode == .flowing ? 0.2 : CGFloat(Chart.baseLineHeight)) }
+    /// 마스터 기록 도전·채보 모드
+    private let options: PlayOptions
+    /// AP 모드에서 퍼펙트가 아닌 판정이 나왔다. 그 프레임이 끝나면 게임을 멈춘다.
+    private var apFailed = false
+    /// 이번 프레임의 페이드 (채보 모드 또는 채보 기믹)
+    private var fading: (in: Bool, out: Bool) = (false, false)
+    /// 이번 프레임에 선·링을 숨기는지 (hideTrack 기믹), 선만 숨기는지 (페이드 중)
+    private var trackHidden = false
+    private var linesHidden = false
     /// 플로잉 노트(건반)의 너비
     private var keyWidth: CGFloat { radius * 3.6 }
     /// 노트 반지름. 설정의 채보 크기(작게/평균/크게)를 곱한다.
     private let noteScale = Settings.noteSize.scale
     private var radius: CGFloat { max(22, min(size.width, size.height) * 0.062) * noteScale }
 
-    init(size: CGSize, safeArea: UIEdgeInsets, chart: Chart, mode: GameMode, startsInCalibration: Bool) {
+    init(size: CGSize, safeArea: UIEdgeInsets, chart: Chart, mode: GameMode, startsInCalibration: Bool,
+         options: PlayOptions = .none) {
         self.chart = chart
         self.mode = mode
+        self.options = options
         self.startsInCalibration = startsInCalibration
         self.theme = SongTheme.of(chart.song.id)
         self.safeTop = safeArea.top
         self.safeSides = (safeArea.left, safeArea.right)
-        self.keeper = ScoreKeeper(notes: chart.notes)
+        self.keeper = ScoreKeeper(notes: chart.notes, master: options.master)
         super.init(size: size)
         backgroundColor = theme.bottom
     }
@@ -160,6 +174,7 @@ final class GameScene: SKScene {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func didMove(to view: SKView) {
+        lineY = baseLineY
         buildScene()
         // 이어폰을 뽑거나 연결하면 지연이 달라지므로 멈춘다.
         NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged(_:)),
@@ -269,10 +284,17 @@ final class GameScene: SKScene {
         songName.horizontalAlignmentMode = .left
         songName.position = CGPoint(x: left, y: mode == .flowing ? 18 : 34)
         let levelName = GameScene.label("\(chart.level.name) \(chart.level.levelText)"
-                                        + (mode == .flowing ? " · FLOWING" : "") + (autoplay ? " · AUTO" : ""), size: 12,
+                                        + (mode == .flowing ? " · FLOWING" : "")
+                                        + (autoplay ? " · AUTO" : ""), size: 12,
                                         color: chart.level.color, font: "AvenirNext-Bold")
         levelName.horizontalAlignmentMode = .right
         levelName.position = CGPoint(x: right, y: mode == .flowing ? 18 : 34)
+        // 마스터·채보 모드는 한 줄 위에 따로 적는다 (곡 제목과 안 겹치게)
+        let optionName = GameScene.label(options.tag, size: 10,
+                                         color: options.master ? NoteArt.pairGold : UIColor.white.withAlphaComponent(0.7),
+                                         font: "AvenirNext-Bold")
+        optionName.horizontalAlignmentMode = .right
+        optionName.position = CGPoint(x: right, y: levelName.position.y + 17)
 
         pauseButton.fillColor = UIColor.white.withAlphaComponent(0.12)
         pauseButton.strokeColor = .clear
@@ -289,7 +311,7 @@ final class GameScene: SKScene {
         menuLayer.zPosition = 20
         (glows + lines + rings).forEach(addChild)
         [scoreLabel, accuracyLabel, comboLabel, comboCaption, judgeLabel, glitchLabel, glitchFlash,
-         captionLabel, progressBar, songName, levelName, pauseButton, playLayer, menuLayer].forEach(addChild)
+         captionLabel, progressBar, songName, levelName, optionName, pauseButton, playLayer, menuLayer].forEach(addChild)
     }
 
     /// 배경에서 천천히 떠오르는 물감 방울
@@ -317,14 +339,17 @@ final class GameScene: SKScene {
     private func startGame() {
         guard let player else { return }
         playLayer.removeAllChildren()
-        keeper = ScoreKeeper(notes: chart.notes)
+        keeper = ScoreKeeper(notes: chart.notes, master: options.master)
+        apFailed = false
         hitErrors = []
         autoCalibrationMessage = nil
         recordMessage = nil
         tutorialMessage = nil
         fingers = [:]
         autoFlowerTap = 0
-        notes = chart.notes.enumerated().map {
+        // 미러·믹스는 노트 가로 위치만 바꾼다. 믹스는 다시 할 때마다 새로 섞는다.
+        let arranged = options.arrange(chart.notes, bpm: chart.bpm)
+        notes = arranged.enumerated().map {
             // 크라우닝 모드는 네 개씩 같은 색으로 묶어 1~4 번호를 붙인다.
             let color = mode == .raining ? theme.accent : GameScene.colors[($0 / 4) % GameScene.colors.count]
             let kind: Note.Kind = switch mode {
@@ -387,7 +412,8 @@ final class GameScene: SKScene {
         playLayer.alpha = 1
         pauseButton.isHidden = false
         rings.forEach { $0.isHidden = mode != .raining }
-        judgeLine.isHidden = mode == .crowning
+        judgeLine.isHidden = mode == .crowning || options.has(.ap)
+        beatGlow.isHidden = options.has(.ap)
         scanLine.isHidden = mode != .crowning
         UIApplication.shared.isIdleTimerDisabled = true
     }
@@ -443,12 +469,16 @@ final class GameScene: SKScene {
 
     private func saveRecord() {
         guard !autoplay else { return }
-        let previous = Records().submit(keeper.record, song: chart.song.id,
-                                        difficulty: mode.recordKey(chart.level.difficulty))
-        if let previous, keeper.finalScore <= previous.score {
-            recordMessage = "최고 기록 \(previous.score.formatted()) (\(previous.grade))"
+        let record = keeper.record
+        let previous = Records().submit(record, song: chart.song.id,
+                                        difficulty: options.recordKey(mode: mode, difficulty: chart.level.difficulty))
+        let text = { (score: Int) in
+            self.options.master ? String(format: "%.2f", Double(score) / 100) : score.formatted()
+        }
+        if let previous, record.score <= previous.score {
+            recordMessage = "\(options.master ? "마스터 기록" : "최고 기록") \(text(previous.score)) (\(previous.grade))"
         } else if let previous {
-            recordMessage = "신기록! +\((keeper.finalScore - previous.score).formatted())"
+            recordMessage = "신기록! +\(text(record.score - previous.score))"
         } else {
             recordMessage = "첫 기록!"
         }
@@ -467,9 +497,21 @@ final class GameScene: SKScene {
         hitErrors = []
     }
 
+    /// AP 모드: 퍼펙트가 아닌 판정이 나오면 그 자리에서 끝낸다. 기록은 남기지 않는다.
+    private func failAP() {
+        player?.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+        captionLabel.text = ""
+        pauseButton.isHidden = true
+        for live in onScreen { remove(live) }
+        hideTrack()
+        recordMessage = "AP 실패 · 퍼펙트가 아닌 판정이 나와 종료됐어요"
+        showResult()
+    }
+
     private func showResult() {
         phase = .result
-        present(ResultOverlay(chart: chart, keeper: keeper,
+        present(ResultOverlay(chart: chart, keeper: keeper, tag: options.tag,
                               notices: [recordMessage, tutorialMessage, autoCalibrationMessage].compactMap { $0 },
                               wide: mode == .flowing,
                               retry: { [unowned self] in startGame() },
@@ -692,6 +734,7 @@ final class GameScene: SKScene {
         clockLead = clockLead.isNaN ? lead : clockLead + (lead - clockLead) * 0.02
         let now = player.position(at: currentTime - clockLead)
         let judgeNow = now - player.inputOffset
+        updateStage(now: now)
 
         while head < notes.count, notes[head].state == .done { head += 1 }
         for index in head..<notes.count {
@@ -738,6 +781,10 @@ final class GameScene: SKScene {
             }
             position(live, now: now)
         }
+        if apFailed {
+            failAP()
+            return
+        }
 
         updateTrack(now: now)
         updateSpeedLines(now: now)
@@ -772,7 +819,37 @@ final class GameScene: SKScene {
     /// 플로잉: 손가락이 노트 가운데에서 이만큼 안쪽이면 그 노트를 친 것으로 본다.
     private var keyTolerance: CGFloat { keyWidth / 2 + radius * 0.8 }
 
-    private var fallSpeed: CGFloat { (size.height - lineY) / CGFloat(chart.approach) }
+    private var fallSpeed: CGFloat { (size.height - baseLineY) / CGFloat(chart.approach) }
+
+    /// 채보 기믹·채보 모드를 이번 프레임에 반영한다: 판정선 높이, 판정선·선·링 숨김, 페이드.
+    private func updateStage(now: Double) {
+        guard mode != .crowning else { return }
+        if mode == .raining, chart.movesLine {
+            lineY = size.height * CGFloat(chart.lineHeight(at: now))
+            judgeLine.position.y = lineY
+            beatGlow.position.y = lineY
+            for ring in rings { ring.position.y = lineY }
+        }
+        let lineHidden = options.has(.ap) || chart.isActive(.hideLine, at: now)
+        judgeLine.isHidden = lineHidden
+        beatGlow.isHidden = lineHidden
+        fading = (options.has(.fadeIn) || chart.isActive(.fadeIn, at: now),
+                  options.has(.fadeOut) || chart.isActive(.fadeOut, at: now))
+        trackHidden = chart.isActive(.hideTrack, at: now)
+        // 선은 노트가 지나갈 자리를 그대로 보여 주므로, 페이드 중에는 링만 남긴다.
+        linesHidden = trackHidden || fading.in || fading.out
+    }
+
+    /// 페이드인: 화면 중반 아래에서만 보인다. 페이드아웃: 화면 중반 위에서만 보인다.
+    private func fadeAlpha(y: CGFloat) -> CGFloat {
+        guard fading.in || fading.out else { return 1 }
+        let mid = lineY + (size.height - lineY) * 0.5
+        let band = max((size.height - lineY) * 0.07, 1)
+        var alpha: CGFloat = 1
+        if fading.in { alpha = min(alpha, (mid + band - y) / (2 * band)) }
+        if fading.out { alpha = min(alpha, (y - (mid - band)) / (2 * band)) }
+        return min(max(alpha, 0), 1)
+    }
     private lazy var scroll = Scroll(chart.level.speeds ?? [])
 
     /// 변속 지점을 알려 주는 가로줄. 빨강 = 가속, 파랑 = 감속. 노트와 같이 내려온다.
@@ -799,7 +876,7 @@ final class GameScene: SKScene {
     }()
 
     private func updateSpeedLines(now: Double) {
-        let top = size.height - lineY + 10
+        let top = size.height - baseLineY + 10
         for (t, line) in speedLines {
             if line.parent == nil { playLayer.addChild(line) }
             let gap = gap(now, t)
@@ -1185,6 +1262,12 @@ final class GameScene: SKScene {
         let active = chart.lineCount(at: now)
         for lane in 0..<GameScene.maxLines {
             let ring = rings[lane]
+            if trackHidden {
+                ring.isHidden = true
+                lines[lane].path = nil
+                glows[lane].path = nil
+                continue
+            }
             let upcoming = notes[head...].lazy.filter { $0.lane == lane && $0.state != .done }
             let next = upcoming.first
             if lane < active {
@@ -1200,7 +1283,7 @@ final class GameScene: SKScene {
             }
             ring.isHidden = lane >= active
             // 쉬는 선은 곧 나올 노트가 있을 때만 그린다 (갈라지는 모습).
-            guard lane < active || next != nil else {
+            guard !linesHidden, lane < active || next != nil else {
                 lines[lane].path = nil
                 glows[lane].path = nil
                 continue
@@ -1255,6 +1338,7 @@ final class GameScene: SKScene {
         let stays = held || (live.kind == .flower && untilHit < 0)
         node.position = CGPoint(x: x(live.note),
                                 y: stays ? lineY : lineY + gap(now, live.note.t))
+        node.alpha = stays ? 1 : fadeAlpha(y: node.position.y)
         if let bar = live.bar {
             let end = live.note.t + live.note.dur
             let width = mode == .flowing ? keyWidth * 0.55 : radius * 0.9
@@ -1277,7 +1361,8 @@ final class GameScene: SKScene {
     // MARK: - 판정
 
     private func hit(_ live: LiveNote, error: Double, touch: AnyHashable?) {
-        let judgement: Judgement = live.kind == .swipe ? .swipe(error: error) : .head(error: error)
+        let judgement: Judgement = live.kind == .swipe ? .swipe(error: error, master: options.master)
+                                                       : .head(error: error, master: options.master)
         // 오토플레이, 누르고만 있던 계단 탭(touch == nil), 빗맞은 입력은 보정 표본에서 뺀다.
         if !autoplay && touch != nil && live.kind != .swipe && judgement != .miss { hitErrors.append(error) }
         judge(judgement, live)
@@ -1328,7 +1413,7 @@ final class GameScene: SKScene {
 
     private func finishHold(_ live: LiveNote, at time: Double) {
         let fraction = (time - live.note.t) / max(live.note.dur, 0.001)
-        judge(.tail(heldFraction: fraction), live)
+        judge(.tail(heldFraction: fraction, master: options.master), live)
         if let touch = live.touch {
             fingers[touch]?.holding = false
             if autoplay { fingers[touch] = nil }
@@ -1338,6 +1423,7 @@ final class GameScene: SKScene {
 
     private func judge(_ judgement: Judgement, _ live: LiveNote) {
         keeper.apply(judgement)
+        if options.has(.ap), judgement != .perfect, !autoplay { apFailed = true }
         updateHUD()
         let point = hitPoint(live.note)
         let (text, color): (String, UIColor) = switch judgement {
@@ -1464,7 +1550,7 @@ final class GameScene: SKScene {
 
     private func applyHUD() {
         hudDirty = false
-        scoreLabel.text = String(format: "%07d", keeper.score)
+        scoreLabel.text = keeper.liveScoreText
         accuracyLabel.text = String(format: "%.2f%%", keeper.accuracy)
         comboLabel.text = keeper.combo > 1 ? "\(keeper.combo)" : ""
         comboCaption.text = keeper.combo > 1 ? "COMBO" : ""

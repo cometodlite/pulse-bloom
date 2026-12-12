@@ -31,6 +31,11 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
     private let scoreLabel = UI.label(size: 19, weight: .bold)
     private let recordCaption = UI.label(size: 11, weight: .bold, alpha: 0.55)
     private let dots = UIPageControl()
+    private let modifierRow = UIStackView()
+    private let levelHint = UI.label(size: 10, weight: .semibold, alpha: 0.45)
+    private var playButton: UIButton?
+    /// 곡마다 마스터 기록 도전 중인지. TORMENT·SPECIAL 칸을 꾹 누르면 켜진다.
+    private var master: [String: Bool] = [:]
     /// 마지막으로 디스크를 배치한 크기. 스크롤 중에 위치를 되돌리지 않기 위해 기억한다.
     private var carouselSize = CGSize.zero
 
@@ -154,16 +159,26 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             self?.openGame(calibrating: false)
         })
         play.heightAnchor.constraint(equalToConstant: 58).isActive = true
+        playButton = play
+
+        modifierRow.spacing = 6
+        modifierRow.distribution = .fillEqually
+        for modifier in Modifier.allCases {
+            modifierRow.addArrangedSubview(modifierChip(modifier))
+        }
+        levelHint.textAlignment = .center
         dots.isUserInteractionEnabled = false
         dots.pageIndicatorTintColor = Theme.ink.withAlphaComponent(0.18)
         dots.currentPageIndicatorTintColor = Theme.ink.withAlphaComponent(0.7)
 
-        let panel = UI.column([packLabel, titleLabel, detailLabel, dots, levels, record, play], spacing: 14)
+        let panel = UI.column([packLabel, titleLabel, detailLabel, dots, levels, levelHint, modifierRow, record, play],
+                              spacing: 14)
         self.modeBox = modeBox
         panel.setCustomSpacing(4, after: packLabel)
         panel.setCustomSpacing(4, after: titleLabel)
         panel.setCustomSpacing(8, after: detailLabel)
         panel.setCustomSpacing(18, after: record)
+        panel.setCustomSpacing(6, after: levels)
 
         for subview in [background, header, carousel, modeBox, panel] {
             view.addSubview(subview)
@@ -291,7 +306,10 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             let song = allSongs.first { $0.id == id } ?? currentSong
             let name = UserDefaults.standard.string(forKey: "difficulty")
             let level = song.charts.first { $0.difficulty == name } ?? song.charts[0]
-            present(GameViewController.make(song: song, level: level, calibrating: false), animated: true)
+            let options = PlayOptions(master: UserDefaults.standard.bool(forKey: "master") && PlayOptions.canMaster(level),
+                                      modifiers: Settings.modifiers)
+            present(GameViewController.make(song: song, level: level, calibrating: false, options: options),
+                    animated: true)
             return
         }
         playPreview()
@@ -369,12 +387,23 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         }
 
         let level = song.charts[levelIndex]
-        let best = Records().best(song: song.id, difficulty: mode.recordKey(level.difficulty))
+        let options = playOptions
+        let best = Records().best(song: song.id,
+                                  difficulty: options.recordKey(mode: mode, difficulty: level.difficulty))
         gradeLabel.text = best?.grade ?? "–"
         gradeLabel.textColor = best == nil ? Theme.ink.withAlphaComponent(0.3)
+                                           : options.master ? NoteArt.pairGold.pigment
                                            : SongTheme.of(song.id).accent.pigment
-        recordCaption.text = best?.fullCombo == true ? "최고 기록 · FULL COMBO" : "최고 기록"
-        scoreLabel.text = best.map { $0.score.formatted() } ?? "아직 없음"
+        let caption = options.master ? "마스터 기록" : "최고 기록"
+        recordCaption.text = best?.fullCombo == true ? "\(caption) · FULL COMBO" : caption
+        scoreLabel.text = best.map {
+            options.master ? String(format: "%.2f", Double($0.score) / 100) : $0.score.formatted()
+        } ?? "아직 없음"
+        levelHint.text = options.master ? "마스터 기록 도전 중 · 판정이 더 까다로워요"
+            : song.charts.contains(where: PlayOptions.canMaster) ? "TORMENT · SPECIAL 칸을 꾹 눌러 마스터 기록에 도전" : " "
+        levelHint.textColor = options.master ? NoteArt.pairGold.pigment : Theme.ink
+        playButton?.configuration?.title = options.master ? "마스터 도전" : "시작"
+        for case let chip as UIButton in modifierRow.arrangedSubviews { chip.setNeedsUpdateConfiguration() }
     }
 
     /// 난이도 칸. 안 고른 칸은 흰 카드, 고른 칸은 먹색 위에 그 난이도 색 물감이 아래에서 번진다.
@@ -382,7 +411,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         let isSelected = index == levelIndex
         var config = UIButton.Configuration.filled()
         config.title = level.levelText
-        config.subtitle = level.name
+        config.subtitle = isSelected && master[currentSong.id] == true ? "MASTER" : level.name
         config.titleAlignment = .center
         config.titlePadding = 1
         config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: crowded ? 2 : 6,
@@ -415,9 +444,14 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             chosen[currentSong.id] = index
+            master[currentSong.id] = false
             UISelectionFeedbackGenerator().selectionChanged()
             refresh(animated: false)
         })
+        if PlayOptions.canMaster(level) {
+            button.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(holdLevel(_:))))
+            button.tag = index
+        }
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.7
         button.subtitleLabel?.adjustsFontSizeToFitWidth = true
@@ -445,8 +479,66 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         stopPreview()
         let song = currentSong
         present(GameViewController.make(song: song, level: song.charts[levelIndex], calibrating: calibrating,
-                                        mode: mode),
+                                        mode: mode, options: playOptions),
                 animated: true)
+    }
+
+    // MARK: - 마스터 기록 · 채보 모드
+
+    private var playOptions: PlayOptions {
+        let song = currentSong
+        let canMaster = PlayOptions.canMaster(song.charts[levelIndex])
+        return PlayOptions(master: canMaster && master[song.id] == true, modifiers: Settings.modifiers)
+    }
+
+    /// TORMENT·SPECIAL 칸을 꾹 누르면 마스터 기록 도전. 다시 꾹 누르면 꺼진다.
+    @objc private func holdLevel(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began, let button = press.view else { return }
+        let song = currentSong
+        let wasMaster = chosen[song.id] == button.tag && master[song.id] == true
+        chosen[song.id] = button.tag
+        master[song.id] = !wasMaster
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        refresh(animated: false)
+    }
+
+    private func modifierChip(_ modifier: Modifier) -> UIButton {
+        let chip = UIButton(configuration: .plain())
+        chip.configurationUpdateHandler = { button in
+            let on = Settings.modifiers.contains(modifier)
+            var config = UIButton.Configuration.filled()
+            config.title = modifier.title
+            config.contentInsets = .init(top: 7, leading: 2, bottom: 7, trailing: 2)
+            config.background.cornerRadius = 11
+            config.background.backgroundColor = on ? Theme.ink : .white
+            config.background.strokeColor = Theme.ink.withAlphaComponent(on ? 0 : 0.12)
+            config.background.strokeWidth = 1
+            config.baseForegroundColor = on ? Watercolor.paper : Theme.ink.withAlphaComponent(0.6)
+            config.titleTextAttributesTransformer = .init { attributes in
+                var attributes = attributes
+                attributes.font = UI.font(size: 11, weight: .bold)
+                return attributes
+            }
+            button.configuration = config
+            button.accessibilityTraits = on ? [.button, .selected] : .button
+        }
+        chip.titleLabel?.adjustsFontSizeToFitWidth = true
+        chip.addAction(UIAction { [weak self] _ in
+            var set = Settings.modifiers
+            if set.contains(modifier) {
+                set.remove(modifier)
+            } else {
+                set.insert(modifier)
+                // 페이드인과 페이드아웃은 같이 켜면 노트가 아예 안 보인다.
+                if modifier == .fadeIn { set.remove(.fadeOut) }
+                if modifier == .fadeOut { set.remove(.fadeIn) }
+            }
+            Settings.modifiers = set
+            UISelectionFeedbackGenerator().selectionChanged()
+            self?.refresh(animated: false)
+        }, for: .primaryActionTriggered)
+        chip.accessibilityLabel = "\(modifier.title) 모드"
+        return chip
     }
 
     // MARK: - 모드 (개발자 베타)

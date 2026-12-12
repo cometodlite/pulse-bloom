@@ -67,6 +67,18 @@ enum Settings {
         return frameRate == 0 ? maximum : min(frameRate, maximum)
     }
 
+    /// 곡 선택 화면에서 켜 둔 채보 모드. 실행 인자로도 줄 수 있다: `-modifiers mirror,ap`
+    static var modifiers: Set<Modifier> {
+        get {
+            Set((store.string(forKey: "modifiers") ?? "").split(separator: ",")
+                .compactMap { Modifier(rawValue: String($0)) })
+        }
+        set {
+            store.set(Modifier.allCases.filter(newValue.contains).map(\.rawValue).joined(separator: ","),
+                      forKey: "modifiers")
+        }
+    }
+
     enum NoteSize: Int, CaseIterable {
         case small, medium, large
 
