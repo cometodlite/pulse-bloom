@@ -25,6 +25,9 @@ struct SongTheme {
         case "0click": SongTheme(0x22305e, 0x070a18, 0xff8a5c)
         case "wannacry": SongTheme(0x6e1f2d, 0x13060a, 0xff5a6e)
         case "0day": SongTheme(0x3a1c71, 0x090616, 0x4df0ff)
+        case "blue-shiny": SongTheme(0x164e78, 0x061224, 0x6ce5ff)
+        case "lunatic-dive": SongTheme(0x2a1459, 0x070414, 0x56d8ff)
+        case "unfold-the-mind-leaf": SongTheme(0x1b5c3e, 0x06140d, 0x7effb2)
         default: SongTheme(0x3d2c74, 0x0e0922, 0xb9a2ff)
         }
     }

@@ -34,8 +34,14 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
     /// 마지막으로 디스크를 배치한 크기. 스크롤 중에 위치를 되돌리지 않기 위해 기억한다.
     private var carouselSize = CGSize.zero
 
-    init(songs: [Song]) {
+    /// 상자에서 꺼낸 앨범(팩). 처음 열 때 이 디스크를 보여준다.
+    private let startPack: String?
+    /// 상자 화면으로 돌아가기
+    var onClose: (() -> Void)?
+
+    init(songs: [Song], startPack: String? = nil) {
         self.allSongs = songs
+        self.startPack = startPack
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -75,7 +81,22 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             self?.openSettings()
         })
         settings.accessibilityLabel = "설정"
-        let header = UIStackView(arrangedSubviews: [wordmark, UIView(), calibrate, settings])
+        var back = UIButton.Configuration.plain()
+        back.image = UIImage(systemName: "chevron.left")
+        back.preferredSymbolConfigurationForImage = .init(pointSize: 17, weight: .semibold)
+        back.baseForegroundColor = Theme.ink
+        back.contentInsets = .init(top: 8, leading: 0, bottom: 8, trailing: 4)
+        let close = UIButton(configuration: back, primaryAction: UIAction { [weak self] _ in
+            self?.stopPreview()
+            self?.onClose?()
+        })
+        close.accessibilityLabel = "상자로 돌아가기"
+        close.isHidden = onClose == nil
+        close.translatesAutoresizingMaskIntoConstraints = false
+        close.widthAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        close.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        let header = UIStackView(arrangedSubviews: [close, wordmark, UIView(), calibrate, settings])
+        header.setCustomSpacing(4, after: close)
         header.alignment = .center
         header.spacing = 10
 
@@ -185,7 +206,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         packs = Pack.all.filter { $0.isVisible() }.map { pack in
             (pack.name, pack.songIDs.compactMap { id in allSongs.first { $0.id == id } })
         }.filter { !$0.songs.isEmpty }
-        packIndex = packs.firstIndex { $0.name == current } ?? 0
+        packIndex = packs.firstIndex { $0.name == (current ?? startPack) } ?? 0
         discs.forEach { $0.removeFromSuperview() }
         discs = packs.enumerated().map { index, pack in
             let disc = DiscView(packName: pack.name, songs: pack.songs, selected: songIndex[pack.name] ?? 0)

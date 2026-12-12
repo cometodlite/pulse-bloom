@@ -19,7 +19,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         do {
-            window.rootViewController = SongSelectViewController(songs: try Song.loadAll())
+            window.rootViewController = PackBoxViewController(songs: try Song.loadAll())
         } catch {
             fatalError("곡 목록을 불러올 수 없습니다: \(error)")
         }
@@ -28,11 +28,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
-        let root = window?.rootViewController as? SongSelectViewController
-        if let game = root?.presentedViewController as? GameViewController {
-            game.interrupt()
-        } else {
-            root?.stopPreview()
-        }
+        (window?.rootViewController as? PackBoxViewController)?.interrupt()
     }
 }

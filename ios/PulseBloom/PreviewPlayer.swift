@@ -17,17 +17,20 @@ final class PreviewPlayer {
     private let filter = AVAudioUnitEQ(numberOfBands: 1)
     private let file: AVAudioFile
     private let start: Double
+    /// 한 번에 트는 길이. 미리듣기는 30초, 메인 화면 음악은 곡 전체.
+    private let loopLength: Double
     private var timer: Timer?
     private var chunkStart = Date()
     private var chunkLength = PreviewPlayer.duration
     var volume: Float { didSet { applyGain() } }
 
-    init(url: URL, start: Double, volume: Float) throws {
+    init(url: URL, start: Double, volume: Float, length loop: Double? = nil) throws {
         self.url = url
         self.volume = volume
         file = try AVAudioFile(forReading: url)
         let length = Double(file.length) / file.processingFormat.sampleRate
         self.start = min(max(0, start), max(0, length - 1))
+        loopLength = loop ?? PreviewPlayer.duration
 
         let band = filter.bands[0]
         band.filterType = .resonantLowPass
@@ -65,7 +68,7 @@ final class PreviewPlayer {
     private func scheduleChunk() {
         let rate = file.processingFormat.sampleRate
         let from = AVAudioFramePosition(start * rate)
-        let frames = AVAudioFrameCount(max(1, min(Double(file.length - from), PreviewPlayer.duration * rate)))
+        let frames = AVAudioFrameCount(max(1, min(Double(file.length - from), loopLength * rate)))
         chunkLength = Double(frames) / rate
         chunkStart = Date()
         node.scheduleSegment(file, startingFrame: from, frameCount: frames, at: nil) { [weak self] in

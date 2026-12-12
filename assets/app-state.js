@@ -129,7 +129,7 @@ let titleRaf=0;
 let _titleStars=null, _titlePetals=[], _titleBurstDone=false, _titleIntroPlayed=false;
 
 // ── preview ──
-const PREVIEW_STARTS={'miss-master':46,'want-you':125,'cut-your-string':53,'dear-to-my-love':65.4,'why-we-still-live':20.5,'0click':116,'wannacry':68.42,'0day':132.34};
+const PREVIEW_STARTS={'miss-master':46,'want-you':125,'cut-your-string':53,'dear-to-my-love':65.4,'why-we-still-live':20.5,'0click':116,'wannacry':68.42,'0day':132.34,'blue-shiny':75.89,'lunatic-dive':142.14,'unfold-the-mind-leaf':128.03};
 const PREVIEW_DUR=30, PREVIEW_FADE=0.5;
 let previewActive=false, previewSrc=null, previewSong=null;
 let previewFadeGain=null, previewFilter=null;

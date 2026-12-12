@@ -824,7 +824,8 @@
         "approach": 0.9,
         "ladder": [
           "chaotic",
-          "end"
+          "end",
+          "torment"
         ]
       },
       "audioSha256": "91ae00a587ab5599e5e268580006d2e548c888745b95f90d2a7a87734bbeb1f6",
@@ -948,6 +949,74 @@
               },
               {
                 "t": 109.6,
+                "speed": 0.85
+              }
+            ]
+          }
+        },
+        "torment": {
+          "file": "why-we-still-live_torment.json",
+          "noteCount": 463,
+          "meta": {
+            "level": 11,
+            "approach": 1.15,
+            "lines": [
+              {
+                "t": 0.0,
+                "count": 1
+              },
+              {
+                "t": 11.029,
+                "count": 2
+              },
+              {
+                "t": 16.515,
+                "count": 1
+              },
+              {
+                "t": 22.001,
+                "count": 4
+              },
+              {
+                "t": 41.201,
+                "count": 3
+              },
+              {
+                "t": 63.144,
+                "count": 2
+              },
+              {
+                "t": 65.887,
+                "count": 4
+              },
+              {
+                "t": 109.772,
+                "count": 1
+              }
+            ],
+            "speeds": [
+              {
+                "t": 0.0,
+                "speed": 0.88
+              },
+              {
+                "t": 22.001,
+                "speed": 1.12
+              },
+              {
+                "t": 41.201,
+                "speed": 1.0
+              },
+              {
+                "t": 63.144,
+                "speed": 0.86
+              },
+              {
+                "t": 65.887,
+                "speed": 1.18
+              },
+              {
+                "t": 109.772,
                 "speed": 0.85
               }
             ]
@@ -1890,6 +1959,482 @@
               {
                 "t": 171.337,
                 "speed": 0.8
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "meta": {
+        "id": "blue-shiny",
+        "title": "Blue☆shiny~♪",
+        "subtitle": "",
+        "audio": "assets/blue-shiny.mp3",
+        "isTutorial": false,
+        "bpm": 155,
+        "offset": 0.019,
+        "duration": 92.55,
+        "approach": 0.9,
+        "ladder": [
+          "chaotic",
+          "end"
+        ]
+      },
+      "audioSha256": "51e3231597f68ebabeba3363ea441c110d83bc04c419a11d3266b80902079e9d",
+      "charts": {
+        "chaotic": {
+          "file": "blue-shiny_chaotic.json",
+          "noteCount": 368,
+          "meta": {
+            "level": 5,
+            "approach": 1.4,
+            "lines": [
+              {
+                "t": 0.0,
+                "count": 2
+              },
+              {
+                "t": 13.955,
+                "count": 3
+              },
+              {
+                "t": 35.632,
+                "count": 2
+              },
+              {
+                "t": 43.374,
+                "count": 3
+              },
+              {
+                "t": 75.89,
+                "count": 4
+              },
+              {
+                "t": 88.278,
+                "count": 2
+              }
+            ],
+            "speeds": [
+              {
+                "t": 0.0,
+                "speed": 0.95
+              },
+              {
+                "t": 13.955,
+                "speed": 1.08
+              },
+              {
+                "t": 35.632,
+                "speed": 0.92
+              },
+              {
+                "t": 43.374,
+                "speed": 1.04
+              },
+              {
+                "t": 75.89,
+                "speed": 1.16
+              },
+              {
+                "t": 88.278,
+                "speed": 0.92
+              }
+            ]
+          }
+        },
+        "end": {
+          "file": "blue-shiny_end.json",
+          "noteCount": 429,
+          "meta": {
+            "level": 8,
+            "approach": 1.24,
+            "lines": [
+              {
+                "t": 0.0,
+                "count": 2
+              },
+              {
+                "t": 13.955,
+                "count": 3
+              },
+              {
+                "t": 35.632,
+                "count": 2
+              },
+              {
+                "t": 43.374,
+                "count": 3
+              },
+              {
+                "t": 75.89,
+                "count": 4
+              },
+              {
+                "t": 88.278,
+                "count": 2
+              }
+            ],
+            "speeds": [
+              {
+                "t": 0.0,
+                "speed": 0.95
+              },
+              {
+                "t": 13.955,
+                "speed": 1.08
+              },
+              {
+                "t": 35.632,
+                "speed": 0.92
+              },
+              {
+                "t": 43.374,
+                "speed": 1.04
+              },
+              {
+                "t": 75.89,
+                "speed": 1.16
+              },
+              {
+                "t": 88.278,
+                "speed": 0.92
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "meta": {
+        "id": "lunatic-dive",
+        "title": "Lunatic D¡ve",
+        "subtitle": "",
+        "audio": "assets/lunatic-dive.mp3",
+        "isTutorial": false,
+        "bpm": 125,
+        "offset": 0.062,
+        "duration": 195.84,
+        "approach": 0.9,
+        "ladder": [
+          "chaotic",
+          "end"
+        ]
+      },
+      "audioSha256": "8bfaaa98ee17a43155c175da7b02a43ab9fe3c765c6674ed543fe9662916f924",
+      "charts": {
+        "chaotic": {
+          "file": "lunatic-dive_chaotic.json",
+          "noteCount": 613,
+          "meta": {
+            "level": 7,
+            "approach": 1.35,
+            "lines": [
+              {
+                "t": 0.0,
+                "count": 2
+              },
+              {
+                "t": 7.742,
+                "count": 3
+              },
+              {
+                "t": 15.422,
+                "count": 4
+              },
+              {
+                "t": 76.862,
+                "count": 2
+              },
+              {
+                "t": 84.543,
+                "count": 4
+              },
+              {
+                "t": 107.582,
+                "count": 2
+              },
+              {
+                "t": 115.263,
+                "count": 3
+              },
+              {
+                "t": 142.143,
+                "count": 4
+              },
+              {
+                "t": 184.382,
+                "count": 2
+              }
+            ],
+            "speeds": [
+              {
+                "t": 0.0,
+                "speed": 0.92
+              },
+              {
+                "t": 7.742,
+                "speed": 1.04
+              },
+              {
+                "t": 15.422,
+                "speed": 1.12
+              },
+              {
+                "t": 76.862,
+                "speed": 0.84
+              },
+              {
+                "t": 84.543,
+                "speed": 1.15
+              },
+              {
+                "t": 107.582,
+                "speed": 0.84
+              },
+              {
+                "t": 115.263,
+                "speed": 1.04
+              },
+              {
+                "t": 142.143,
+                "speed": 1.2
+              },
+              {
+                "t": 184.382,
+                "speed": 0.88
+              }
+            ]
+          }
+        },
+        "end": {
+          "file": "lunatic-dive_end.json",
+          "noteCount": 660,
+          "meta": {
+            "level": 9,
+            "approach": 1.18,
+            "lines": [
+              {
+                "t": 0.0,
+                "count": 2
+              },
+              {
+                "t": 7.742,
+                "count": 3
+              },
+              {
+                "t": 15.422,
+                "count": 4
+              },
+              {
+                "t": 76.862,
+                "count": 2
+              },
+              {
+                "t": 84.543,
+                "count": 4
+              },
+              {
+                "t": 107.582,
+                "count": 2
+              },
+              {
+                "t": 115.263,
+                "count": 3
+              },
+              {
+                "t": 142.143,
+                "count": 4
+              },
+              {
+                "t": 184.382,
+                "count": 2
+              }
+            ],
+            "speeds": [
+              {
+                "t": 0.0,
+                "speed": 0.92
+              },
+              {
+                "t": 7.742,
+                "speed": 1.04
+              },
+              {
+                "t": 15.422,
+                "speed": 1.12
+              },
+              {
+                "t": 76.862,
+                "speed": 0.84
+              },
+              {
+                "t": 84.543,
+                "speed": 1.15
+              },
+              {
+                "t": 107.582,
+                "speed": 0.84
+              },
+              {
+                "t": 115.263,
+                "speed": 1.04
+              },
+              {
+                "t": 142.143,
+                "speed": 1.2
+              },
+              {
+                "t": 184.382,
+                "speed": 0.88
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "meta": {
+        "id": "unfold-the-mind-leaf",
+        "title": "Unfold the mind leaf",
+        "subtitle": "",
+        "audio": "assets/unfold-the-mind-leaf.mp3",
+        "isTutorial": false,
+        "bpm": 120,
+        "offset": 0.031,
+        "duration": 160.8,
+        "approach": 0.9,
+        "ladder": [
+          "chaotic",
+          "end"
+        ]
+      },
+      "audioSha256": "4de6faa87fcdc68533d2f6a5fa1304cf69aa081574046187a54208c2250fb901",
+      "charts": {
+        "chaotic": {
+          "file": "unfold-the-mind-leaf_chaotic.json",
+          "noteCount": 370,
+          "meta": {
+            "level": 5,
+            "approach": 1.42,
+            "lines": [
+              {
+                "t": 0.0,
+                "count": 1
+              },
+              {
+                "t": 8.031,
+                "count": 2
+              },
+              {
+                "t": 16.031,
+                "count": 4
+              },
+              {
+                "t": 48.031,
+                "count": 2
+              },
+              {
+                "t": 64.031,
+                "count": 3
+              },
+              {
+                "t": 112.031,
+                "count": 4
+              },
+              {
+                "t": 144.031,
+                "count": 2
+              }
+            ],
+            "speeds": [
+              {
+                "t": 0.0,
+                "speed": 0.85
+              },
+              {
+                "t": 16.031,
+                "speed": 1.04
+              },
+              {
+                "t": 48.031,
+                "speed": 0.8
+              },
+              {
+                "t": 64.031,
+                "speed": 0.94
+              },
+              {
+                "t": 112.031,
+                "speed": 1.15
+              },
+              {
+                "t": 144.031,
+                "speed": 0.85
+              }
+            ]
+          }
+        },
+        "end": {
+          "file": "unfold-the-mind-leaf_end.json",
+          "noteCount": 472,
+          "meta": {
+            "level": 8,
+            "approach": 1.24,
+            "lines": [
+              {
+                "t": 0.0,
+                "count": 1
+              },
+              {
+                "t": 8.031,
+                "count": 2
+              },
+              {
+                "t": 16.031,
+                "count": 4
+              },
+              {
+                "t": 48.031,
+                "count": 2
+              },
+              {
+                "t": 64.031,
+                "count": 3
+              },
+              {
+                "t": 112.031,
+                "count": 4
+              },
+              {
+                "t": 144.031,
+                "count": 2
+              }
+            ],
+            "speeds": [
+              {
+                "t": 0.0,
+                "speed": 0.85
+              },
+              {
+                "t": 16.031,
+                "speed": 1.04
+              },
+              {
+                "t": 48.031,
+                "speed": 0.8
+              },
+              {
+                "t": 64.031,
+                "speed": 0.94
+              },
+              {
+                "t": 112.031,
+                "speed": 1.15
+              },
+              {
+                "t": 144.031,
+                "speed": 0.85
               }
             ]
           }
