@@ -387,19 +387,19 @@ final class PackBoxViewController: UIViewController {
         music = player
     }
 
-    func stopMusic() {
-        music?.stop()
+    func stopMusic(fading: Bool = true) {
+        music?.stop(fading: fading)
         music = nil
     }
 
     /// 앱이 뒤로 가면 부른다: 지금 위에 떠 있는 화면에 맞게 소리를 멈춘다.
     func interrupt() {
-        stopMusic()
+        stopMusic(fading: false)
         guard let select = presentedViewController as? SongSelectViewController else { return }
         if let game = select.presentedViewController as? GameViewController {
             game.interrupt()
         } else {
-            select.stopPreview()
+            select.stopPreview(fading: false)
         }
     }
 }

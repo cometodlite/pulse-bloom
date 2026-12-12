@@ -11,6 +11,11 @@ final class DiscView: UIView {
     var onSettle: (Int) -> Void = { _ in }
     /// 꾹 눌러 돌리는 동안 바깥 스크롤을 막는다.
     var onSpinningChange: (Bool) -> Void = { _ in }
+    /// 디스크가 돈 각도 (시계 방향이 +)와 걸리는 시간. 손가락을 그대로 따라 돌 때는 시간이 0이다.
+    var onTurn: (_ angle: CGFloat, _ duration: TimeInterval) -> Void = { _, _ in }
+
+    /// 바늘이 내려온 디스크를 시계 방향으로 충분히 돌리면 부른다.
+    var onLaunch: () -> Void = {}
 
     private(set) var selected = 0
     /// 디스크가 시계 방향으로 돈 각도 (라디안)
@@ -25,6 +30,21 @@ final class DiscView: UIView {
     private let spindle = UIView()
     private let needle = CAShapeLayer()
     private var rimCovers: [UIImageView] = []
+
+    // 게임 진입 (축음기)
+    private var armed = false
+    /// 바늘이 디스크에 닿아 돌릴 수 있는 상태
+    private var needleDown = false
+    /// 바늘이 내려온 뒤 시계 방향으로 돈 각도
+    private var turned: CGFloat = 0
+    private let launchTurn: CGFloat = 80 * .pi / 180
+    private let dye = CALayer()
+    private let dyeMask = CAShapeLayer()
+    private let guide = CAShapeLayer()
+    private let guideHead = CAShapeLayer()
+    private let progress = CAShapeLayer()
+    private var tonearm: TonearmView?
+    private weak var press: UILongPressGestureRecognizer?
 
     private var step: CGFloat { 2 * .pi / CGFloat(max(songs.count, 1)) }
 
@@ -57,6 +77,9 @@ final class DiscView: UIView {
         grooves.fillColor = UIColor.clear.cgColor
         grooves.strokeColor = Theme.ink.withAlphaComponent(0.045).cgColor
         grooves.lineWidth = 1
+        dye.mask = dyeMask
+        dye.isHidden = true
+        rotor.layer.addSublayer(dye)
         rotor.layer.addSublayer(sheen)
         rotor.layer.addSublayer(grooves)
         addSubview(rotor)
@@ -80,11 +103,23 @@ final class DiscView: UIView {
 
         needle.fillColor = Theme.ink.cgColor
         layer.addSublayer(needle)
+        for line in [guide, progress, guideHead] {
+            line.fillColor = UIColor.clear.cgColor
+            line.lineCap = .round
+            line.lineJoin = .round
+            line.opacity = 0
+            layer.addSublayer(line)
+        }
+        guide.lineWidth = 2
+        guideHead.lineWidth = 2.5
+        progress.lineWidth = 4
+        progress.strokeEnd = 0
 
         let press = UILongPressGestureRecognizer(target: self, action: #selector(spin(_:)))
         press.minimumPressDuration = 0.22
         press.allowableMovement = 14
         addGestureRecognizer(press)
+        self.press = press
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapRim(_:))))
 
         rotation = -CGFloat(self.selected) * step
@@ -167,11 +202,14 @@ final class DiscView: UIView {
         path.close()
         needle.path = path.cgPath
 
+        dye.frame = rotor.bounds
+        layoutGuide()
         applyRotation()
     }
 
     private func applyRotation() {
-        rotor.transform = CGAffineTransform(rotationAngle: rotation)
+        rotor.transform = CGAffineTransform(rotationAngle: rotation + turned)
+        centerCover.transform = CGAffineTransform(rotationAngle: turned)
         // 커버는 디스크와 함께 돌되, 그림은 늘 똑바로 서 있게 한다.
         for (index, cover) in rimCovers.enumerated() {
             let scale: CGFloat = index == selected ? 1.18 : 1
@@ -215,6 +253,7 @@ final class DiscView: UIView {
 
     @objc private func spin(_ press: UILongPressGestureRecognizer) {
         let point = press.location(in: self)
+        if armed { return turnToLaunch(press, at: point) }
         switch press.state {
         case .began:
             spinStart = (angle(of: point), rotation)
@@ -229,6 +268,7 @@ final class DiscView: UIView {
             while delta > .pi { delta -= 2 * .pi }
             while delta < -.pi { delta += 2 * .pi }
             rotation = start.rotation + delta
+            onTurn(delta, 0)
             // 반 바퀴 넘게 돌려도 이어지도록 기준을 옮긴다.
             spinStart = (angle(of: point), rotation)
             let next = nearest
@@ -249,6 +289,7 @@ final class DiscView: UIView {
     }
 
     @objc private func tapRim(_ tap: UITapGestureRecognizer) {
+        guard !armed else { return }
         for (index, cover) in rimCovers.enumerated()
         where cover.bounds.insetBy(dx: -8, dy: -8).contains(tap.location(in: cover)) {
             select(index, animated: true)
@@ -265,6 +306,7 @@ final class DiscView: UIView {
         var target = -CGFloat(index) * step
         while target - rotation > .pi { target -= 2 * .pi }
         while target - rotation < -.pi { target += 2 * .pi }
+        if animated { onTurn(target - rotation, 0.35) }
         rotation = target
         if changed {
             UISelectionFeedbackGenerator().selectionChanged()
@@ -282,9 +324,209 @@ final class DiscView: UIView {
     /// 손을 떼면 바늘 아래 곡에 딱 맞춰 멈춘다.
     private func settle() {
         selected = nearest
-        rotation = (rotation / step).rounded() * step
+        let target = (rotation / step).rounded() * step
+        onTurn(target - rotation, 0.3)
+        rotation = target
         UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.75,
                        initialSpringVelocity: 0) { self.applyRotation() }
         onSettle(selected)
+    }
+
+    // MARK: - 게임 진입 (축음기)
+
+    /// 곡 색으로 가득 물든 디스크
+    private static var dyes: [String: UIImage] = [:]
+    static func dyed(for song: Song) -> UIImage {
+        if let image = dyes[song.id] { return image }
+        let theme = SongTheme.of(song.id)
+        let side: CGFloat = 360
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let cg = context.cgContext
+            var random = Watercolor.Random(song.id + "dye")
+            theme.accent.mixed(with: theme.top, 0.28).setFill()
+            cg.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            for (x, y, color) in [(0.3, 0.28, theme.accent), (0.74, 0.7, theme.top),
+                                  (0.24, 0.78, Watercolor.secondPigment(theme))] as [(CGFloat, CGFloat, UIColor)] {
+                Watercolor.blot(center: CGPoint(x: side * x, y: side * y), radius: side * 0.36,
+                                color: color, in: cg, random: &random, opacity: 0.035)
+            }
+            Watercolor.drawGrain(in: cg, rect: CGRect(x: 0, y: 0, width: side, height: side), dark: true)
+        }
+        dyes[song.id] = image
+        return image
+    }
+
+    // 회전축은 디스크 오른쪽 위 바깥에 있다. 돌릴수록 바늘이 안쪽으로 조금씩 들어간다.
+    private static let armAway: CGFloat = -18 * .pi / 180
+    private func armSwing(_ amount: CGFloat) -> CGFloat { (14 + 5.5 * amount) * .pi / 180 }
+
+    /// 디스크 왼쪽을 따라 위로 올라가는 (시계 방향) 안내선
+    private func layoutGuide() {
+        let radius = discDiameter / 2 + 12
+        let center = discCenter
+        let end = -CGFloat.pi * 0.72
+        let line = UIBezierPath(arcCenter: center, radius: radius, startAngle: end - launchTurn, endAngle: end,
+                                clockwise: true)
+        guide.path = line.cgPath
+        progress.path = line.cgPath
+        let tip = CGPoint(x: center.x + radius * cos(end), y: center.y + radius * sin(end))
+        let forward = end + .pi / 2
+        let head = UIBezierPath()
+        for (index, side) in [2.5, 0, -2.5].enumerated() {
+            let point = index == 1 ? tip : CGPoint(x: tip.x + 10 * cos(forward + side), y: tip.y + 10 * sin(forward + side))
+            index == 0 ? head.move(to: point) : head.addLine(to: point)
+        }
+        guideHead.path = head.cgPath
+    }
+
+    /// 바늘을 내리고 디스크를 곡 색으로 물들인다. 이때부터 돌리면 게임으로 들어간다.
+    func arm() {
+        guard !armed, !songs.isEmpty else { return }
+        armed = true
+        needleDown = false
+        turned = 0
+        press?.minimumPressDuration = 0
+        isAccessibilityElement = true
+        accessibilityLabel = "\(songs[selected].title) 디스크"
+        accessibilityHint = "시계 방향으로 돌리면 게임이 시작됩니다. 두 번 탭해도 됩니다."
+        accessibilityTraits = .button
+
+        let color = SongTheme.of(songs[selected].id).accent.pigment
+        guide.strokeColor = Theme.ink.withAlphaComponent(0.22).cgColor
+        guideHead.strokeColor = color.cgColor
+        progress.strokeColor = color.cgColor
+        progress.strokeEnd = 0
+
+        tonearm?.removeFromSuperview()
+        let radius = discDiameter / 2
+        let arm = TonearmView(reach: radius * 1.11, theme: SongTheme.of(songs[selected].id))
+        arm.center = CGPoint(x: discCenter.x + radius, y: discCenter.y - radius * 1.2)
+        arm.swing = Self.armAway
+        arm.lift = 1
+        arm.alpha = 0
+        addSubview(arm)
+        tonearm = arm
+
+        UIView.animate(withDuration: 0.3) {
+            arm.alpha = 1
+            self.rimCovers.forEach { $0.alpha = 0 }
+        }
+        needle.opacity = 0
+        // 판 위로 건너와서, 사뿐히 내려앉는다.
+        UIView.animate(withDuration: 0.6, delay: 0.25, options: .curveEaseInOut) {
+            arm.swing = self.armSwing(0)
+        }
+        UIView.animate(withDuration: 0.3, delay: 0.85, options: .curveEaseIn) {
+            arm.lift = 0
+        } completion: { [weak self] _ in
+            guard let self, armed, tonearm === arm else { return }
+            needleDown = true
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            spreadDye(from: arm.tip(in: rotor))
+            for line in [guide, guideHead, progress] { line.opacity = 1 }
+        }
+    }
+
+    /// 바늘이 닿은 곳에서부터 물감이 번진다.
+    private func spreadDye(from point: CGPoint) {
+        let dot = UIBezierPath(ovalIn: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2)).cgPath
+        let reach = discDiameter * 1.05
+        let full = UIBezierPath(ovalIn: CGRect(x: point.x - reach, y: point.y - reach,
+                                               width: reach * 2, height: reach * 2)).cgPath
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dye.contents = Self.dyed(for: songs[selected]).cgImage
+        dye.opacity = 1
+        dye.isHidden = false
+        dyeMask.path = full
+        CATransaction.commit()
+        let spread = CABasicAnimation(keyPath: "path")
+        spread.fromValue = dot
+        spread.toValue = full
+        spread.duration = 0.9
+        spread.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        dyeMask.add(spread, forKey: "spread")
+    }
+
+    /// 바늘을 치우고 곡을 고르는 디스크로 되돌린다.
+    func disarm() {
+        guard armed else { return }
+        armed = false
+        needleDown = false
+        spinStart = nil
+        press?.minimumPressDuration = 0.22
+        isAccessibilityElement = false
+        for line in [guide, guideHead, progress] { line.opacity = 0 }
+        needle.opacity = 1
+        dye.opacity = 0
+        let arm = tonearm
+        tonearm = nil
+        UIView.animate(withDuration: 0.4) {
+            arm?.lift = 1
+            arm?.swing = Self.armAway
+            arm?.alpha = 0
+            self.turned = 0
+            self.applySelection(animated: false)
+        } completion: { _ in arm?.removeFromSuperview() }
+    }
+
+    private func turnToLaunch(_ press: UILongPressGestureRecognizer, at point: CGPoint) {
+        let distance = hypot(point.x - discCenter.x, point.y - discCenter.y)
+        switch press.state {
+        case .began:
+            guard distance < discDiameter / 2 + 24 else { return }
+            spinStart = (angle(of: point), 0)
+        case .changed:
+            guard let start = spinStart else { return }
+            let now = angle(of: point)
+            spinStart = (now, 0)
+            // 바늘이 내려오는 중이거나 손가락이 한가운데를 지날 때는 기준만 옮긴다.
+            guard needleDown, distance > 24 else { return }
+            var delta = now - start.touch
+            while delta > .pi { delta -= 2 * .pi }
+            while delta < -.pi { delta += 2 * .pi }
+            // 한가운데를 지나 건너뛴 각도는 돌린 것으로 치지 않는다.
+            guard abs(delta) < 1 else { return }
+            // 반대로는 뻑뻑하게 조금만 밀린다.
+            turned = max(turned + (turned + delta < 0 ? delta * 0.2 : delta), -0.2)
+            showTurn()
+            if turned >= launchTurn { launch() }
+        default:
+            spinStart = nil
+            guard needleDown, turned != 0 else { return }
+            turned = 0
+            UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0) {
+                self.showTurn()
+            }
+        }
+    }
+
+    private func showTurn() {
+        let amount = min(max(turned / launchTurn, 0), 1)
+        applyRotation()
+        tonearm?.swing = armSwing(amount)
+        CATransaction.begin()
+        CATransaction.setDisableActions(spinStart != nil)
+        progress.strokeEnd = amount
+        CATransaction.commit()
+    }
+
+    /// 손을 놓아도 디스크가 저절로 계속 돌며 게임으로 넘어간다.
+    private func launch() {
+        guard armed, needleDown else { return }
+        needleDown = false
+        spinStart = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        for line in [guide, guideHead, progress] { line.opacity = 0 }
+        turned += .pi * 0.9
+        UIView.animate(withDuration: 1.1, delay: 0, options: .curveEaseOut) { self.applyRotation() }
+        tonearm?.ride(for: 1.1)
+        onLaunch()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard armed, needleDown else { return false }
+        launch()
+        return true
     }
 }

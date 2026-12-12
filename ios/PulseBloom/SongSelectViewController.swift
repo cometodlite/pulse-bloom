@@ -15,7 +15,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
     private var mode: GameMode = .raining
     /// 곡마다 마지막으로 고른 난이도
     private var chosen: [String: Int] = [:]
-    private var preview: PreviewPlayer?
+    private lazy var preview = DiscPlayer(volume: Settings.musicVolume * 0.75)
     private var openedFromLaunchArguments = false
 
     private let background = PaperView()
@@ -92,9 +92,16 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         back.baseForegroundColor = Theme.ink
         back.contentInsets = .init(top: 8, leading: 0, bottom: 8, trailing: 4)
         let close = UIButton(configuration: back, primaryAction: UIAction { [weak self] _ in
-            self?.stopPreview()
-            self?.onClose?()
+            guard let self else { return }
+            switch entry {
+            case .choosing:
+                stopPreview()
+                onClose?()
+            case .armed: gather()
+            case .gathering, .launching: break
+            }
         })
+        closeButton = close
         close.accessibilityLabel = "상자로 돌아가기"
         close.isHidden = onClose == nil
         close.translatesAutoresizingMaskIntoConstraints = false
@@ -109,6 +116,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         carousel.showsHorizontalScrollIndicator = false
         carousel.showsVerticalScrollIndicator = false
         carousel.alwaysBounceVertical = false
+        carousel.clipsToBounds = false      // 디스크를 화면 가운데로 내릴 때 그림자가 잘리지 않게
         carousel.delegate = self
         mode = Settings.developerBeta ? (GameMode(rawValue: UserDefaults.standard.string(forKey: "gameMode") ?? "") ?? .raining) : .raining
         if mode == .crowning { mode = .raining }
@@ -156,7 +164,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             return attributes
         }
         let play = UIButton(configuration: start, primaryAction: UIAction { [weak self] _ in
-            self?.openGame(calibrating: false)
+            self?.scatter()
         })
         play.heightAnchor.constraint(equalToConstant: 58).isActive = true
         playButton = play
@@ -174,6 +182,8 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         let panel = UI.column([packLabel, titleLabel, detailLabel, dots, levels, levelHint, modifierRow, record, play],
                               spacing: 14)
         self.modeBox = modeBox
+        dusty = [wordmark, calibrate, settings, modeBox, panel]
+        DustView.prepare()
         panel.setCustomSpacing(4, after: packLabel)
         panel.setCustomSpacing(4, after: titleLabel)
         panel.setCustomSpacing(8, after: detailLabel)
@@ -208,8 +218,38 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             panel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
             levels.heightAnchor.constraint(equalToConstant: 60),
         ])
+        var hint = UIButton.Configuration.plain()
+        hint.title = "디스크를 시계 방향으로 돌려 시작"
+        hint.image = UIImage(systemName: "arrow.clockwise")
+        hint.imagePadding = 8
+        hint.preferredSymbolConfigurationForImage = .init(pointSize: 14, weight: .semibold)
+        hint.baseForegroundColor = Theme.ink.withAlphaComponent(0.7)
+        hint.titleTextAttributesTransformer = .init { attributes in
+            var attributes = attributes
+            attributes.font = UI.font(size: 15, weight: .semibold)
+            return attributes
+        }
+        turnHint.configuration = hint
+        turnHint.isUserInteractionEnabled = false
+        turnHint.accessibilityTraits = .staticText
+        turnHint.alpha = 0
+        view.addSubview(turnHint)
+        turnHint.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            turnHint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            turnHint.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -72),
+        ])
         refresh(animated: false)
     }
+
+    /// 게임으로 들어가는 단계. `armed`는 디스크와 뒤로 가기만 남고 바늘이 내려온 상태
+    private enum Entry { case choosing, armed, gathering, launching }
+    private var entry = Entry.choosing
+    /// 시작을 누르면 먼지처럼 흩어지는 뷰들
+    private var dusty: [UIView] = []
+    private var dust: DustView?
+    private let turnHint = UIButton()
+    private weak var closeButton: UIButton?
 
     private var modeBox: UIView?
     /// 디스크를 돌리는 중에는 위아래 넘기기를 모드 전환으로 보지 않는다.
@@ -228,7 +268,13 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             disc.onSelect = { [weak self] song in
                 guard let self else { return }
                 songIndex[pack.name] = song
-                if index == packIndex { refresh(animated: true) }
+                guard index == packIndex else { return }
+                refresh(animated: true)
+                // 돌리는 중에는 손을 떼기 전에도 다음 곡으로 이어진다.
+                if spinning { playPreview() }
+            }
+            disc.onTurn = { [weak self] angle, duration in
+                self?.preview.turn(by: angle, over: duration)
             }
             disc.onSettle = { [weak self] _ in
                 guard let self, index == packIndex else { return }
@@ -237,7 +283,9 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
             disc.onSpinningChange = { [weak self] spinning in
                 self?.carousel.isScrollEnabled = !spinning
                 self?.spinning = spinning
+                self?.preview.hold(spinning)
             }
+            disc.onLaunch = { [weak self] in self?.launch() }
             carousel.addSubview(disc)
             return disc
         }
@@ -291,6 +339,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        resetEntry()
         // 게임에서 돌아오면 새 기록을 보여준다. 튜토리얼을 다 끝냈으면 목록에서 빠진다.
         if !songs.isEmpty { reloadSongs() }
         refresh(animated: false)
@@ -330,27 +379,28 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { playPreview() }
 
-    func stopPreview() {
-        preview?.stop()
-        preview = nil
+    /// 앱이 뒤로 갈 때만 `fading: false`로 바로 끊는다.
+    func stopPreview(fading: Bool = true) {
+        preview.stop(fading: fading)
     }
 
     private func playPreview() {
         guard !packs.isEmpty else { return }
         let song = currentSong
-        guard let url = Bundle.main.url(forResource: song.id, withExtension: "mp3") else { return }
-        if preview?.url == url, preview?.isPlaying == true { return }
-        stopPreview()
-        // 웹과 같은 먹먹한 미리듣기 (700Hz 저역 통과 + 30초 반복)
-        guard let player = try? PreviewPlayer(url: url, start: song.preview,
-                                              volume: Settings.musicVolume * 0.75),
-              (try? player.play()) != nil else { return }
-        preview = player
+        guard let url = Self.audio(of: song) else { return }
+        preview.play(url, start: song.preview)
+        preview.prepare(packs[packIndex].songs.compactMap { song in
+            Self.audio(of: song).map { ($0, song.preview) }
+        })
+    }
+
+    private static func audio(of song: Song) -> URL? {
+        Bundle.main.url(forResource: song.id, withExtension: "mp3")
     }
 
     private func openSettings() {
         let settings = SettingsViewController()
-        settings.onMusicVolumeChange = { [weak self] value in self?.preview?.volume = value * 0.75 }
+        settings.onMusicVolumeChange = { [weak self] value in self?.preview.volume = value * 0.75 }
         settings.onSongsChange = { [weak self] in self?.reloadSongs() }
         if let sheet = settings.sheetPresentationController {
             sheet.detents = [.large()]
@@ -483,6 +533,87 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
                 animated: true)
     }
 
+    // MARK: - 축음기 진입
+
+    /// 디스크와 뒤로 가기만 남기고 화면을 먼지처럼 흩는다. 이제 디스크를 돌리면 게임이 시작된다.
+    private func scatter() {
+        guard entry == .choosing, !spinning, !carousel.isDragging, !carousel.isDecelerating,
+              discs.indices.contains(packIndex) else { return }
+        entry = .armed
+        carousel.isScrollEnabled = false
+        closeButton?.accessibilityLabel = "곡 선택으로 돌아가기"
+        let disc = discs[packIndex]
+        if !UIAccessibility.isReduceMotionEnabled {
+            let theme = SongTheme.of(currentSong.id)
+            let middle = disc.convert(CGPoint(x: disc.bounds.midX, y: disc.bounds.midY), to: view)
+            dust = DustView(of: dusty, in: view, around: middle, tints: [theme.accent.pigment, theme.top])
+        }
+        if let dust {
+            view.insertSubview(dust, aboveSubview: carousel)
+            dusty.forEach { $0.alpha = 0 }
+            dust.scatter()
+        }
+        // 빈 화면 한가운데 쪽으로 디스크를 내린다.
+        let shift = view.bounds.height * 0.46 - disc.convert(CGPoint(x: 0, y: disc.bounds.midY), to: view).y
+        UIView.animate(withDuration: 0.8, delay: 0, options: .curveEaseInOut) {
+            self.dusty.forEach { $0.alpha = 0 }
+            self.carousel.transform = CGAffineTransform(translationX: 0, y: max(shift, 0))
+        }
+        UIView.animate(withDuration: 0.5, delay: 1.5) { self.turnHint.alpha = 1 }
+        disc.arm()
+        UIAccessibility.post(notification: .screenChanged, argument: disc)
+    }
+
+    /// 뒤로 가기: 흩어진 화면을 다시 모은다.
+    private func gather() {
+        entry = .gathering
+        discs[packIndex].disarm()
+        UIView.animate(withDuration: 0.6, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+            self.turnHint.alpha = 0
+            self.carousel.transform = .identity
+            if self.dust == nil { self.dusty.forEach { $0.alpha = 1 } }
+        } completion: { _ in
+            if self.dust == nil { self.finishGathering() }
+        }
+        dust?.gather { [weak self] in self?.finishGathering() }
+    }
+
+    private func finishGathering() {
+        guard entry == .gathering else { return }
+        resetEntry()
+        UIAccessibility.post(notification: .screenChanged, argument: playButton)
+    }
+
+    private func launch() {
+        guard entry == .armed else { return }
+        entry = .launching
+        stopPreview()
+        UIView.animate(withDuration: 0.3, delay: 0, options: .beginFromCurrentState) {
+            self.turnHint.alpha = 0
+            self.closeButton?.alpha = 0
+        }
+        // 디스크가 도는 것을 잠깐 보여주고 넘어간다.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+            guard let self, entry == .launching, presentedViewController == nil else { return }
+            openGame(calibrating: false)
+        }
+    }
+
+    /// 곡을 고르는 평소 화면으로 바로 되돌린다.
+    private func resetEntry() {
+        guard entry != .choosing else { return }
+        entry = .choosing
+        dust?.removeFromSuperview()
+        dust = nil
+        dusty.forEach { $0.alpha = 1 }
+        closeButton?.alpha = 1
+        closeButton?.accessibilityLabel = "상자로 돌아가기"
+        turnHint.alpha = 0
+        carousel.transform = .identity
+        carousel.isScrollEnabled = true
+        discs.forEach { $0.disarm() }
+    }
+
     // MARK: - 마스터 기록 · 채보 모드
 
     private var playOptions: PlayOptions {
@@ -544,7 +675,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
     // MARK: - 모드 (개발자 베타)
 
     @objc private func swipeMode(_ swipe: UISwipeGestureRecognizer) {
-        guard Settings.developerBeta, presentedViewController == nil, !spinning else { return }
+        guard Settings.developerBeta, presentedViewController == nil, !spinning, entry == .choosing else { return }
         let modes: [GameMode] = [.raining, .flowing]
         let index = modes.firstIndex(of: mode) ?? 0
         let step = swipe.direction == .up ? 1 : -1

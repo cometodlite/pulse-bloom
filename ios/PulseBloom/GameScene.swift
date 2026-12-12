@@ -570,14 +570,14 @@ final class GameScene: SKScene {
         for live in onScreen { remove(live) }
         hideTrack()
         recordMessage = "AP 실패 · 퍼펙트가 아닌 판정이 나와 종료됐어요"
-        showResult()
+        showResult(failed: true)
     }
 
-    private func showResult() {
+    private func showResult(failed: Bool = false, animated: Bool = true) {
         phase = .result
         present(ResultOverlay(chart: chart, keeper: keeper, tag: options.tag,
                               notices: [recordMessage, tutorialMessage, autoCalibrationMessage].compactMap { $0 },
-                              wide: mode == .flowing,
+                              wide: mode == .flowing, failed: failed, animated: animated,
                               retry: { [unowned self] in startGame() },
                               calibrate: { [unowned self] in openCalibration() },
                               quit: { [unowned self] in quitGame() }))
@@ -703,7 +703,7 @@ final class GameScene: SKScene {
         setHUD(hidden: false)
         switch phaseBeforeCalibration {
         case .paused: showPauseScreen()
-        case .result: showResult()
+        case .result: showResult(animated: false)
         default: onExit()   // 곡 선택 화면에서 바로 들어온 경우
         }
     }
@@ -1095,7 +1095,8 @@ final class GameScene: SKScene {
                 live.band = addStairBand(to: node, from: live, to: next)
             }
             let head = SKSpriteNode(texture: tapTexture)
-            head.size = CGSize(width: radius * 2.5, height: radius * 2.5)
+            // 일반 탭의 절반쯤 되는 작은 원. 띠(0.7)보다는 넓어야 칸이 보인다. 판정 범위는 그대로다.
+            head.size = CGSize(width: radius * 1.8, height: radius * 1.8)
             head.zPosition = 0.1
             node.addChild(head)
         case .swipe:
