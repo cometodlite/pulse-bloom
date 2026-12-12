@@ -1524,14 +1524,11 @@ final class GameScene: SKScene {
 
     private func touchDown(_ id: AnyHashable, at location: CGPoint, time: Double) {
         fingers[id] = Finger(origin: location, at: location)
-        // 인피니트 플라워가 판정선에 있으면 모든 탭이 꽃으로 간다.
-        if let flower = onScreen.first(where: {
+        // 인피니트 플라워가 판정선에 있으면 탭이 꽃으로 간다.
+        let flower = onScreen.first(where: {
             $0.state == .visible && $0.kind == .flower
                 && time >= $0.note.t - Judgement.missWindow && time <= $0.note.t + $0.note.dur
-        }) {
-            tapFlower(flower)
-            return
-        }
+        })
         // 레이닝: 화면 어디를 눌러도 타이밍이 가장 가까운 노트를 친다.
         // 크라우닝: 손가락이 그 원 위에 있어야 한다.
         let target = onScreen
@@ -1557,6 +1554,14 @@ final class GameScene: SKScene {
                 if abs(a - b) > 0.005 { return a < b }
                 return abs(x($0.note) - location.x) < abs(x($1.note) - location.x)
             }
+        if let flower {
+            // 꽃이 피기 전에는 바로 앞에 남은 노트를 먼저 친다. 그 노트가 꽃에 먹히지 않게.
+            let before = target.map { time < flower.note.t && $0.note.t < flower.note.t } ?? false
+            if !before {
+                tapFlower(flower)
+                return
+            }
+        }
         if let target {
             hit(target, error: time - target.note.t, touch: id)
         }
