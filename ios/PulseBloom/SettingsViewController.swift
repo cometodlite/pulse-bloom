@@ -248,8 +248,8 @@ final class SettingsViewController: UIViewController {
 
     /// 만든 사람들
     static let credits: [(name: String, role: String)] = [
-        ("Luna_1o", "개발자 · 곡 제공자"),
-        ("laikai", "개발자"),
+        ("Luna-1o", "앱·웹 개발자 & 곡 제공자"),
+        ("laikai", "웹 개발자"),
         ("Redo", "일러스트레이터"),
         ("InStar", "채보가 · 곡 제공자"),
     ]
