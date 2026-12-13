@@ -10,8 +10,7 @@ struct Pack {
         // 튜토리얼은 처음 켰을 때만 보이고, 두 난이도를 다 하면 숨는다 (설정에서 다시 켤 수 있다).
         Pack(name: "TUTORIAL", songIDs: ["miss-master"], isVisible: { Settings.showTutorial }),
         Pack(name: "BEGIN", songIDs: ["why-we-still-live", "dear-to-my-love", "blue-shiny", "lunatic-dive", "unfold-the-mind-leaf"], isVisible: { true }),
-        // 두 번째 디스크. 곡이 없는 팩은 곡 선택 화면에 나오지 않으므로, songIDs를 채우면 그때 보인다.
-        Pack(name: "BLOOM", songIDs: [], isVisible: { true }),
+        Pack(name: "BLOOM", songIDs: ["stars-entire", "space-forest", "suki-desu", "bitcrush", "detonation-code"], isVisible: { true }),
     ]
 
     /// 보이는 곡을 팩 순서대로. 어느 팩에도 없는 곡은 보이지 않는다.
