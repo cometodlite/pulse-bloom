@@ -1,6 +1,6 @@
 import UIKit
 
-/// 곡이 끝난 뒤의 디스크. 돌던 판이 서서히 멈추고 바늘이 들리면 손으로 돌릴 수 있다.
+/// 곡이 끝난 뒤나 일시정지했을 때의 디스크. 돌던 판이 서서히 멈추고 바늘이 들리면 손으로 돌릴 수 있다.
 /// 시계 반대 방향으로 충분히 돌릴 때마다 `onTurned`를 부른다.
 final class ResultDiscView: UIView {
     private let body = UIView()
@@ -31,6 +31,9 @@ final class ResultDiscView: UIView {
     private var lastTouch: CGFloat?
     private let fullTurn: CGFloat = 80 * .pi / 180
     private var ready = false
+    private var sound = DiscSound.Turn.rising
+    /// 화면 낭독에서 두 번 탭했을 때 돌리기 대신 할 일
+    var onActivate: (() -> Void)?
 
     private let accuracy: CGFloat
     /// 화면 낭독용 등급과 정확도
@@ -38,13 +41,14 @@ final class ResultDiscView: UIView {
 
     private let theme: SongTheme
 
-    init(song: Song, keeper: ScoreKeeper) {
+    /// - Parameter keeper: 점수가 없는 일시정지 화면에서는 비운다.
+    init(song: Song, keeper: ScoreKeeper?) {
         let theme = SongTheme.of(song.id)
         self.theme = theme
-        accuracy = CGFloat(min(max(keeper.accuracy / 100, 0), 1))
-        summary = String(format: "등급 %@, 정확도 %.2f퍼센트", keeper.grade, keeper.accuracy)
-        let grade = UI.label(keeper.grade, size: 44, weight: .heavy, color: theme.accent.pigment, serif: true)
-        let percent = UI.label(String(format: "%.2f%%", keeper.accuracy), size: 12, weight: .semibold, alpha: 0.75)
+        accuracy = CGFloat(min(max((keeper?.accuracy ?? 0) / 100, 0), 1))
+        summary = keeper.map { String(format: "등급 %@, 정확도 %.2f퍼센트", $0.grade, $0.accuracy) } ?? ""
+        let grade = UI.label(keeper?.grade ?? "", size: 44, weight: .heavy, color: theme.accent.pigment, serif: true)
+        let percent = UI.label(keeper.map { String(format: "%.2f%%", $0.accuracy) } ?? "", size: 12, weight: .semibold, alpha: 0.75)
         stamp = UI.column([grade, percent], spacing: -2)
         super.init(frame: .zero)
         isAccessibilityElement = true
@@ -72,7 +76,7 @@ final class ResultDiscView: UIView {
         [dye, sheen, grooves].forEach(rotor.layer.addSublayer)
 
         track.strokeColor = Watercolor.paper.withAlphaComponent(0.8).cgColor
-        fill.strokeColor = (keeper.isAllPerfect ? NoteArt.pairGold.pigment : theme.top).cgColor
+        fill.strokeColor = (keeper?.isAllPerfect == true ? NoteArt.pairGold.pigment : theme.top).cgColor
         fill.lineCap = .round
         fill.strokeEnd = 0
         for ring in [track, fill] {
@@ -205,8 +209,10 @@ final class ResultDiscView: UIView {
     }
 
     /// 손으로 돌릴 수 있게 하고 안내 화살표를 보인다.
-    func enableTurning(label: String) {
+    func enableTurning(label: String, sound: DiscSound.Turn) {
         ready = true
+        self.sound = sound
+        DiscSound.shared.prepare()
         turned = 0
         lastTouch = nil
         press.isEnabled = true
@@ -261,6 +267,7 @@ final class ResultDiscView: UIView {
         switch press.state {
         case .began:
             lastTouch = angle
+            DiscSound.shared.grab()
         case .changed:
             guard let last = lastTouch else { return }
             lastTouch = angle
@@ -271,7 +278,9 @@ final class ResultDiscView: UIView {
             while delta < -.pi { delta += 2 * .pi }
             guard abs(delta) < 1 else { return }
             // 시계 방향으로는 뻑뻑하게 조금만 밀린다.
+            let before = turned
             turned = min(turned + (turned + delta > 0 ? delta * 0.2 : delta), 0.2)
+            DiscSound.shared.turn(by: turned - before, amount: -turned / fullTurn, sound)
             showTurn(following: true)
             if turned <= -fullTurn { finishTurn() }
         default:
@@ -296,6 +305,8 @@ final class ResultDiscView: UIView {
         ready = false
         press.isEnabled = false
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        DiscSound.shared.finish(sound)
+        DiscSound.shared.release()
         for line in [guide, guideHead, progress] { line.opacity = 0 }
         rotation += turned - .pi * 0.8
         turned = 0
@@ -305,7 +316,22 @@ final class ResultDiscView: UIView {
         onTurned()
     }
 
+    /// 돌리기를 거두고 처음 모습으로 되돌린다.
+    func disableTurning() {
+        ready = false
+        press.isEnabled = false
+        turned = 0
+        lastTouch = nil
+        rotor.transform = CGAffineTransform(rotationAngle: rotation)
+        for line in [guide, guideHead, progress] { line.opacity = 0 }
+        DiscSound.shared.release()
+    }
+
     override func accessibilityActivate() -> Bool {
+        if let onActivate {
+            onActivate()
+            return true
+        }
         guard ready else { return false }
         finishTurn()
         return true

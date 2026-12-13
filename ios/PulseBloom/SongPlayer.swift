@@ -10,6 +10,8 @@ final class SongPlayer {
     private let effects = AVAudioPlayerNode()
     private let file: AVAudioFile
     private let click: AVAudioPCMBuffer
+    /// 실제로 재생하는 파일. RORRE는 변조를 입힌 파일이라 파일 시간이 곧 게임 시간이다.
+    var audioURL: URL { file.url }
     /// 곡의 0초에 해당하는 시각 (CACurrentMediaTime 기준)
     private var startTime: CFTimeInterval = 0
     private var latency: CFTimeInterval = 0

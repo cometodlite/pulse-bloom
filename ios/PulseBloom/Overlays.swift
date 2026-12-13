@@ -59,9 +59,30 @@ class Overlay: UIView {
     }
 }
 
+/// 일시정지 화면. 나가기와 다시 하기는 버튼을 누르면 디스크가 나오고, 손으로 움직여서 정한다.
+/// - 나가기: 디스크를 위로 밀어 빼면 곡 선택으로 간다.
+/// - 다시: 디스크를 시계 반대 방향으로 되감으면 처음부터 한다.
 final class PauseOverlay: Overlay {
+    private enum Stage { case menu, removing, rewinding, leaving }
+
+    private let disc: ResultDiscView
+    private let hint = UILabel()
+    /// 위로 밀라고 알려 주는 화살표
+    private let arrow = UIImageView()
+    private lazy var cancel = UI.button("일시정지로 돌아가기", symbol: "chevron.left", style: .plain) { [weak self] in
+        self?.showMenu()
+    }
+    private lazy var pull = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+    private var pulled: CGFloat = 0
+    private var stage = Stage.menu
+    private let restart: () -> Void
+    private let quit: () -> Void
+
     init(chart: Chart, wide: Bool = false, resume: @escaping () -> Void, restart: @escaping () -> Void,
          calibrate: @escaping () -> Void, quit: @escaping () -> Void) {
+        disc = ResultDiscView(song: chart.song, keeper: nil)
+        self.restart = restart
+        self.quit = quit
         super.init(wide: wide)
         let title = UI.label("일시정지", size: 34, weight: .bold, serif: true)
         let song = UI.label("\(chart.title) · \(chart.level.name) \(chart.level.levelText)", size: 15, alpha: 0.6)
@@ -70,14 +91,179 @@ final class PauseOverlay: Overlay {
         content.setCustomSpacing(wide ? 20 : 36, after: song)
         content.addArrangedSubview(UI.button("계속하기", symbol: "play.fill", style: .primary, action: resume))
         content.addArrangedSubview(UI.row([
-            UI.button("다시", symbol: "arrow.counterclockwise", style: .secondary, action: restart),
-            UI.button("나가기", symbol: "xmark", style: .secondary, action: quit),
+            UI.button("다시", symbol: "arrow.counterclockwise", style: .secondary) { [weak self] in
+                self?.showDisc(.rewinding)
+            },
+            UI.button("나가기", symbol: "xmark", style: .secondary) { [weak self] in self?.showDisc(.removing) },
         ], spacing: 12))
         content.addArrangedSubview(UI.button("입력 보정 \(InputOffset.text)", symbol: "metronome",
                                              style: .plain, action: calibrate))
+
+        hint.font = UI.font(size: 14, weight: .medium)
+        hint.textColor = Theme.ink.withAlphaComponent(0.75)
+        hint.textAlignment = .center
+        arrow.image = UIImage(systemName: "chevron.compact.up",
+                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 34, weight: .regular))
+        arrow.tintColor = SongTheme.of(chart.song.id).accent.pigment
+        arrow.contentMode = .center
+        for view in [arrow, disc, hint, cancel] {
+            view.isHidden = true
+            addSubview(view)
+        }
+        disc.addGestureRecognizer(pull)
+        disc.onTurned = { [weak self] in self?.rewound() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let area = bounds.inset(by: safeAreaInsets)
+        let side = wide ? min(area.height * 0.52, 220) : min(area.width * 0.68, 270)
+        let center = CGPoint(x: area.midX, y: area.midY - (wide ? 14 : 24))
+        disc.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        disc.center = center
+        arrow.bounds = CGRect(x: 0, y: 0, width: 60, height: 24)
+        arrow.center = CGPoint(x: center.x, y: center.y - side / 2 - 28)
+        hint.frame = CGRect(x: area.minX + 20, y: center.y + side / 2 + (wide ? 18 : 44), width: area.width - 40, height: 20)
+        cancel.bounds = CGRect(x: 0, y: 0, width: 220, height: 44)
+        cancel.center = CGPoint(x: center.x, y: area.maxY - (wide ? 24 : 40))
+    }
+
+    /// 메뉴를 걷고 디스크를 꺼낸다.
+    private func showDisc(_ next: Stage) {
+        guard stage == .menu else { return }
+        stage = next
+        let removing = next == .removing
+        layoutIfNeeded()
+        for view in [disc, hint, cancel, arrow] {
+            view.isHidden = view === arrow && !removing
+            view.alpha = 0
+        }
+        pull.isEnabled = removing
+        if removing {
+            DiscSound.shared.prepare()
+            disc.accessibilityLabel = "디스크. 위로 밀어서 곡 선택으로 나가기"
+            disc.onActivate = { [weak self] in self?.remove() }
+        } else {
+            disc.onActivate = nil
+            disc.enableTurning(label: "디스크. 시계 반대 방향으로 돌려 처음부터 다시 하기", sound: .falling)
+        }
+        hint.say(removing ? "디스크를 위로 밀어 빼면 곡 선택으로" : "디스크를 시계 반대 방향으로 되감아 처음부터",
+                 symbol: removing ? "arrow.up" : "arrow.counterclockwise")
+        disc.transform = CGAffineTransform(translationX: 0, y: 70).scaledBy(x: 0.8, y: 0.8)
+        UIView.animate(withDuration: 0.2) { self.content.alpha = 0 }
+        UIView.animate(withDuration: 0.5, delay: 0.08, usingSpringWithDamping: 0.78, initialSpringVelocity: 0,
+                       options: .allowUserInteraction) {
+            self.disc.alpha = 1
+            self.disc.transform = .identity
+        }
+        UIView.animate(withDuration: 0.3, delay: 0.25, options: .allowUserInteraction) {
+            for view in [self.hint, self.cancel, self.arrow] { view.alpha = 1 }
+        }
+        if removing, !UIAccessibility.isReduceMotionEnabled {
+            let float = CABasicAnimation(keyPath: "transform.translation.y")
+            float.fromValue = 5
+            float.toValue = -5
+            float.duration = 0.8
+            float.autoreverses = true
+            float.repeatCount = .infinity
+            float.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            arrow.layer.add(float, forKey: "float")
+        }
+        content.isUserInteractionEnabled = false
+        content.accessibilityElementsHidden = true
+        UIAccessibility.post(notification: .screenChanged, argument: disc)
+    }
+
+    /// 디스크를 넣고 일시정지 메뉴로 돌아간다.
+    private func showMenu() {
+        guard stage == .removing || stage == .rewinding else { return }
+        stage = .menu
+        disc.disableTurning()
+        content.isUserInteractionEnabled = true
+        content.accessibilityElementsHidden = false
+        UIView.animate(withDuration: 0.2) {
+            for view in [self.disc, self.hint, self.cancel, self.arrow] { view.alpha = 0 }
+            self.disc.transform = CGAffineTransform(translationX: 0, y: 50).scaledBy(x: 0.85, y: 0.85)
+        }
+        UIView.animate(withDuration: 0.25, delay: 0.1, options: .allowUserInteraction) { self.content.alpha = 1 }
+        UIAccessibility.post(notification: .screenChanged, argument: content)
+    }
+
+    // MARK: - 위로 빼기
+
+    @objc private func drag(_ pan: UIPanGestureRecognizer) {
+        guard stage == .removing else { return }
+        let move = pan.translation(in: self)
+        // 위로는 손을 그대로 따라오고, 아래와 옆으로는 뻑뻑하다.
+        let y = move.y < 0 ? move.y : move.y * 0.15
+        switch pan.state {
+        case .began:
+            pulled = 0
+            DiscSound.shared.grab()
+        case .changed:
+            disc.transform = CGAffineTransform(translationX: move.x * 0.15, y: y)
+            let far = min(max(-y / exitPull, 0), 1)
+            DiscSound.shared.turn(by: (y - pulled) / (disc.bounds.width / 2), amount: 0, .falling)
+            pulled = y
+            for view in [arrow, cancel] { view.alpha = 1 - far }
+        case .ended where y < -exitPull || (y < -30 && pan.velocity(in: self).y < -650):
+            remove()
+        default:
+            UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0,
+                           options: .allowUserInteraction) {
+                self.disc.transform = .identity
+                for view in [self.arrow, self.cancel] { view.alpha = 1 }
+            }
+        }
+    }
+
+    /// 이만큼 올리고 놓으면 빠진다.
+    private var exitPull: CGFloat { disc.bounds.height * 0.42 }
+
+    private func remove() {
+        guard stage == .removing else { return }
+        leave()
+        DiscSound.shared.slideOut()
+        DiscSound.shared.release()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        UIView.animate(withDuration: 0.34, delay: 0, options: [.curveEaseIn, .beginFromCurrentState]) {
+            self.disc.transform = CGAffineTransform(translationX: 0, y: -self.disc.frame.maxY - self.disc.bounds.height)
+                .rotated(by: -0.25)
+        } completion: { [weak self] _ in self?.quit() }
+    }
+
+    // MARK: - 되감기
+
+    /// 디스크가 혼자 더 되감기는 것을 잠깐 보여주고 처음부터 시작한다.
+    private func rewound() {
+        guard stage == .rewinding else { return }
+        leave()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in self?.restart() }
+    }
+
+    private func leave() {
+        stage = .leaving
+        isUserInteractionEnabled = false
+        UIView.animate(withDuration: 0.2) {
+            for view in [self.hint, self.cancel, self.arrow] { view.alpha = 0 }
+        }
+    }
+}
+
+private extension UILabel {
+    /// 손동작 그림이 앞에 붙은 안내
+    func say(_ text: String, symbol: String) {
+        let icon = NSTextAttachment()
+        icon.image = UIImage(systemName: symbol,
+                             withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))?
+            .withTintColor(textColor, renderingMode: .alwaysOriginal)
+        let line = NSMutableAttributedString(attachment: icon)
+        line.append(NSAttributedString(string: "  " + text))
+        attributedText = line
+        accessibilityLabel = text
+    }
 }
 
 /// 결과 화면. 디스크가 멈추고 바늘이 들리면, 디스크를 시계 반대 방향으로 돌려 점수를 버블로 띄운다.
@@ -249,7 +435,7 @@ final class ResultOverlay: Overlay {
         stage = .ready
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         disc.liftArm()
-        disc.enableTurning(label: "디스크. 돌려서 결과 보기")
+        disc.enableTurning(label: "디스크. 돌려서 결과 보기", sound: .rising)
         say("디스크를 시계 반대 방향으로 돌려 결과 보기")
         UIView.animate(withDuration: 0.35, delay: 0.2, options: .allowUserInteraction) {
             for view in [self.header, self.footer] { view.alpha = 1 }
@@ -282,7 +468,7 @@ final class ResultOverlay: Overlay {
 
     private func awaitExit() {
         stage = .scored
-        disc.enableTurning(label: "디스크. \(disc.summary). 돌려서 곡 선택으로 나가기")
+        disc.enableTurning(label: "디스크. \(disc.summary). 돌려서 곡 선택으로 나가기", sound: .falling)
         say("한 번 더 돌려 곡 선택으로")
     }
 
@@ -297,14 +483,7 @@ final class ResultOverlay: Overlay {
     }
 
     private func say(_ text: String) {
-        let icon = NSTextAttachment()
-        icon.image = UIImage(systemName: "arrow.counterclockwise",
-                             withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))?
-            .withTintColor(hint.textColor, renderingMode: .alwaysOriginal)
-        let line = NSMutableAttributedString(attachment: icon)
-        line.append(NSAttributedString(string: "  " + text))
-        hint.attributedText = line
-        hint.accessibilityLabel = text
+        hint.say(text, symbol: "arrow.counterclockwise")
         hint.alpha = 0
         UIView.animate(withDuration: 0.35, delay: 0.1, options: .allowUserInteraction) { self.hint.alpha = 1 }
     }

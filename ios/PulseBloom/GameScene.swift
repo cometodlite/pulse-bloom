@@ -99,6 +99,8 @@ final class GameScene: SKScene {
     private var pausedPosition = 0.0
     /// 이번 곡에서 맞힌 노트들의 타이밍 오차(초). 자동 보정에 쓴다.
     private var hitErrors: [Double] = []
+    /// 누르고 있던 손가락으로 저절로 처리된 계단의 시각. 그 계단을 노리고 누른 터치를 알아보는 데 쓴다.
+    private var slidStairs: [Double] = []
     private var autoCalibrationMessage: String?
     /// 결과 화면의 최고 기록 안내. 오토플레이면 nil.
     private var recordMessage: String?
@@ -154,13 +156,18 @@ final class GameScene: SKScene {
     private let captionLabel = GameScene.label("", size: 14, color: UIColor.white.withAlphaComponent(0.75))
     private let pauseButton = SKShapeNode(circleOfRadius: 20)
     private let calibrationStatus = GameScene.label("", size: 17)
-    /// 판정선 아래에서 박자에 맞춰 밝아지는 빛
+    /// 판정선 아래에 깔리는 은은한 빛
     private let beatGlow = SKSpriteNode()
-    /// 판정선을 감싸는 곡 색 빛. 박자·콤보·판정선 이동에 따라 굵어지고 밝아진다.
+    /// 판정선을 감싸는 곡 색 빛. 콤보·판정선 이동에 따라 굵어지고 밝아진다.
     private let lineHalo = SKSpriteNode()
+    /// 판정선 위에 흐르는 음악의 파동. 판정선이 보이지 않는 판에서는 만들지 않는다.
+    private lazy var musicWave: MusicWave? = {
+        guard mode != .crowning, mode == .flowing || !options.has(.ap), !lite else { return nil }
+        return MusicWave(width: size.width * 1.15, height: 22, color: theme.accent.mixed(with: .white, 0.45))
+    }()
+    private var lastWaveTime = 0.0
     /// 콤보 달성·미스 때 판정선 전체가 번쩍이는 빛
     private let lineFlare = SKSpriteNode()
-    private var lineRipples = 0
     private var lastLineY: CGFloat = 0
     private var lastMilestone = 0
     /// RORRE 음원 변조 타임라인 및 글리치 연출 노드
@@ -221,6 +228,7 @@ final class GameScene: SKScene {
                      buttons: [("곡 선택", { [unowned self] in onExit() })])
             return
         }
+        if let player { musicWave?.load(player.audioURL) }
         if startsInCalibration {
             openCalibration()
         } else {
@@ -241,7 +249,7 @@ final class GameScene: SKScene {
         beatGlow.size = CGSize(width: size.width * 1.6, height: 180)
         beatGlow.color = theme.accent
         beatGlow.colorBlendFactor = 1
-        beatGlow.alpha = 0.15
+        beatGlow.alpha = 0.2
         beatGlow.position = CGPoint(x: size.width / 2, y: lineY)
         beatGlow.zPosition = -3
         stageInner.addChild(beatGlow)
@@ -264,6 +272,13 @@ final class GameScene: SKScene {
             stageInner.addChild(node)
         }
         lineFlare.alpha = 0
+        if let musicWave {
+            musicWave.position = judgeLine.position
+            musicWave.zPosition = -1.9
+            stageInner.addChild(musicWave)
+            // 치는 자리를 알려 주는 곧은 선은 옅게 남긴다.
+            judgeLine.alpha = 0.5
+        }
 
         scanLine.color = .white
         scanLine.size = CGSize(width: size.width, height: 3)
@@ -407,6 +422,7 @@ final class GameScene: SKScene {
         recordMessage = nil
         tutorialMessage = nil
         fingers = [:]
+        slidStairs = []
         autoFlowerTap = 0
         // 미러·믹스는 노트 가로 위치만 바꾼다. 믹스는 다시 할 때마다 새로 섞는다.
         let arranged = options.arrange(chart.notes, bpm: chart.bpm)
@@ -478,6 +494,7 @@ final class GameScene: SKScene {
         beatGlow.isHidden = hidesLine(at: position)
         lineHalo.isHidden = judgeLine.isHidden
         lineFlare.isHidden = judgeLine.isHidden
+        musicWave?.isHidden = judgeLine.isHidden
         scanLine.isHidden = mode != .crowning
         UIApplication.shared.isIdleTimerDisabled = true
     }
@@ -492,6 +509,7 @@ final class GameScene: SKScene {
         pausedPosition = player.position()
         player.stop()
         fingers = [:]
+        slidStairs = []
         UIApplication.shared.isIdleTimerDisabled = false
         showPauseScreen()
     }
@@ -824,6 +842,7 @@ final class GameScene: SKScene {
                 case .stair where judgeNow >= note.t && judgeNow <= note.t + Judgement.missWindow
                     && (live.parentHold?.state == .held || fingers.values.contains(where: { !$0.holding })):
                     // 계단 탭은 누르고 있거나, 스테어 홀드의 부모 홀드를 잡고 있으면 처리된다.
+                    slidStairs.append(note.t)
                     hit(live, error: 0, touch: nil)
                 case .stair where judgeNow >= note.t && releasedTail(before: live) != nil:
                     // 홀드 끝에 놓인 계단은 홀드를 떼는 동작과 겹친다. 조금 일찍 떼도 꼬리와 같은 판정을 준다.
@@ -914,6 +933,7 @@ final class GameScene: SKScene {
         beatGlow.isHidden = lineHidden
         lineHalo.isHidden = lineHidden
         lineFlare.isHidden = lineHidden
+        musicWave?.isHidden = lineHidden
         fading = (options.has(.fadeIn) || chart.isActive(.fadeIn, at: now),
                   options.has(.fadeOut) || chart.isActive(.fadeOut, at: now))
         trackHidden = chart.isActive(.hideTrack, at: now)
@@ -1407,9 +1427,8 @@ final class GameScene: SKScene {
         var beat = ((musicNow - chart.offset) * chart.bpm / 60).truncatingRemainder(dividingBy: 1)
         if beat < 0 { beat += 1 }
         let strength = CGFloat(max(0, 1 - beat * 3))
-        beatGlow.alpha = 0.12 + 0.22 * strength
         rings.forEach { $0.setScale(1 + 0.08 * strength) }
-        animateLine(strength: strength, now: musicNow)
+        animateLine()
     }
 
     // MARK: - 카메라 연출
@@ -1693,44 +1712,23 @@ final class GameScene: SKScene {
         CGFloat(keeper.combo >= 200 ? 3 : keeper.combo >= 100 ? 2 : keeper.combo >= 50 ? 1 : 0)
     }
 
-    /// 판정선이 박자에 맞춰 숨 쉬고, 콤보가 쌓일수록·판정선이 움직일수록 더 빛난다.
-    private func animateLine(strength: CGFloat, now: Double) {
+    /// 판정선 위로 음악의 파동이 흐르고, 콤보가 쌓일수록·판정선이 움직일수록 더 빛난다.
+    /// 박자마다 밝기나 굵기를 바꾸면 깜박거려 보이므로 그렇게 하지 않는다.
+    private func animateLine() {
         guard !judgeLine.isHidden, !lite else { return }
         let tier = comboTier
         let motion = min(abs(lineY - lastLineY) * 0.5, 1)
         lastLineY = lineY
-        judgeLine.size.height = 2 + 1.6 * strength + 0.4 * tier
         lineHalo.position.y = lineY
         lineFlare.position.y = lineY
-        lineHalo.size.height = 10 + 10 * strength + 5 * tier + 24 * motion
-        lineHalo.alpha = min(0.16 + 0.08 * tier + 0.3 * strength + 0.5 * motion, 1)
-        // 100콤보부터는 곡 색과 금빛 사이를 천천히 오간다.
-        if tier >= 2 {
-            let shimmer = CGFloat(0.5 + 0.5 * sin(now * 2.4))
-            lineHalo.color = theme.accent.mixed(with: GameScene.colors[3], shimmer * (tier - 1) * 0.5)
-        } else {
-            lineHalo.color = theme.accent
-        }
-    }
-
-    /// 노트를 친 자리에서 판정선을 따라 양옆으로 빛이 퍼진다.
-    private func rippleLine(at x: CGFloat, color: UIColor, perfect: Bool) {
-        guard mode == .raining, !judgeLine.isHidden, !lite, lineRipples < 12 else { return }
-        for direction: CGFloat in [-1, 1] {
-            let comet = SKSpriteNode(texture: GameScene.glowTexture)
-            comet.size = CGSize(width: perfect ? 90 : 60, height: perfect ? 8 : 6)
-            comet.color = perfect ? color.mixed(with: .white, 0.45) : color
-            comet.colorBlendFactor = 1
-            comet.blendMode = .add
-            comet.position = CGPoint(x: x, y: lineY)
-            comet.zPosition = -1.8
-            playLayer.addChild(comet)
-            lineRipples += 1
-            let edge = direction < 0 ? x : size.width - x
-            let move = SKAction.moveBy(x: direction * (edge + 40) * (perfect ? 1 : 0.6), y: 0, duration: 0.45)
-            move.timingMode = .easeOut
-            comet.run(.sequence([.group([move, .scaleX(to: 2, duration: 0.45), .fadeOut(withDuration: 0.45)]),
-                                 .run { [weak self] in self?.lineRipples -= 1 }, .removeFromParent()]))
+        lineHalo.size.height = 10 + 4 * tier + 24 * motion
+        lineHalo.alpha = min(0.16 + 0.05 * tier + 0.5 * motion, 1)
+        lineHalo.color = theme.accent.mixed(with: GameScene.colors[3], max(tier - 1, 0) * 0.25)
+        if let musicWave, let player {
+            let time = CACurrentMediaTime()
+            musicWave.position.y = lineY
+            musicWave.update(position: player.position(at: time), dt: min(time - lastWaveTime, 0.1))
+            lastWaveTime = time
         }
     }
 
@@ -1771,7 +1769,6 @@ final class GameScene: SKScene {
         case .miss:
             flareLine(color: GameScene.colors[0], height: 26, peak: 0.75, duration: 0.35)
         default:
-            rippleLine(at: point.x, color: color, perfect: judgement == .perfect)
             if keeper.combo >= lastMilestone + 50, keeper.combo % 50 == 0 {
                 lastMilestone = keeper.combo
                 sweepLine()
@@ -2053,7 +2050,7 @@ final class GameScene: SKScene {
         // 크라우닝: 손가락이 그 원 위에 있어야 한다.
         // 카메라가 기울어 있어도 무대 안 좌표로 바꿔 가로 위치를 비교한다.
         let local = stageInner.convert(location, from: self)
-        let target = onScreen
+        let candidates = onScreen
             .filter { $0.state == .visible && abs($0.note.t - time) <= Judgement.missWindow }
             .filter {
                 switch $0.kind {
@@ -2070,6 +2067,14 @@ final class GameScene: SKScene {
                 let point = hitPoint($0.note)
                 return hypot(location.x - point.x, location.y - point.y) <= radius * 2.2
             }
+        // 연타에서 조금 늦게 누르면 다음 노트가 더 가까울 때가 있다. 그때 다음 노트를 치면 앞 노트가 MISS가 되므로,
+        // 아직 PERFECT로 칠 수 있는 앞 노트가 남아 있으면 그 노트부터 친다. (계단은 저절로 처리되니 뺀다.)
+        let overdue = candidates.filter {
+            $0.kind != .stair && time >= $0.note.t
+                && Judgement.head(error: time - $0.note.t, master: options.master) == .perfect
+        }
+        let first = overdue.map(\.note.t).min()
+        let target = (first.map { t in overdue.filter { $0.note.t - t <= 0.005 } } ?? candidates)
             .min {
                 // 동시에 나온 두 노트는 손가락에 가까운 쪽부터
                 let a = abs($0.note.t - time), b = abs($1.note.t - time)
@@ -2084,9 +2089,17 @@ final class GameScene: SKScene {
                 return
             }
         }
-        if let target {
-            hit(target, error: time - target.note.t, touch: id)
+        guard let target else { return }
+        let error = time - target.note.t
+        // 이미 저절로 처리된 계단을 직접 누른 터치다. 다음 노트를 미리 써 버리지 않게 흘려보낸다.
+        slidStairs.removeAll { time - $0 > 0.1 }
+        if let index = slidStairs.firstIndex(where: { abs($0 - time) <= 0.1 && abs($0 - time) < abs(error) }) {
+            slidStairs.remove(at: index)
+            return
         }
+        // GOOD도 안 될 만큼 일찍 누른 터치로는 노트를 없애지 않는다. 제때 다시 누를 수 있다.
+        if error < 0, Judgement.head(error: error, master: options.master) == .miss { return }
+        hit(target, error: error, touch: id)
     }
 
     private func touchMove(_ id: AnyHashable, to location: CGPoint, time: Double) {

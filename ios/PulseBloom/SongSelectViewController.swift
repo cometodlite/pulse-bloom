@@ -286,6 +286,10 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
                 self?.preview.hold(spinning)
             }
             disc.onLaunch = { [weak self] in self?.launch() }
+            // 돌릴수록 미리듣기가 물러나고 디스크 소리가 앞으로 나온다.
+            disc.onLaunchTurn = { [weak self] amount in
+                self?.preview.volume = Settings.musicVolume * 0.75 * Float(1 - 0.65 * amount)
+            }
             carousel.addSubview(disc)
             return disc
         }
@@ -603,6 +607,7 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
     private func resetEntry() {
         guard entry != .choosing else { return }
         entry = .choosing
+        preview.volume = Settings.musicVolume * 0.75
         dust?.removeFromSuperview()
         dust = nil
         dusty.forEach { $0.alpha = 1 }

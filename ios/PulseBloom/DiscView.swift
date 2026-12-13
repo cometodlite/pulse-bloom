@@ -16,6 +16,8 @@ final class DiscView: UIView {
 
     /// 바늘이 내려온 디스크를 시계 방향으로 충분히 돌리면 부른다.
     var onLaunch: () -> Void = {}
+    /// 게임에 들어가려고 돌린 정도 (0~1)
+    var onLaunchTurn: (CGFloat) -> Void = { _ in }
 
     private(set) var selected = 0
     /// 디스크가 시계 방향으로 돈 각도 (라디안)
@@ -383,6 +385,7 @@ final class DiscView: UIView {
     func arm() {
         guard !armed, !songs.isEmpty else { return }
         armed = true
+        DiscSound.shared.prepare()
         needleDown = false
         turned = 0
         press?.minimumPressDuration = 0
@@ -452,6 +455,7 @@ final class DiscView: UIView {
     func disarm() {
         guard armed else { return }
         armed = false
+        DiscSound.shared.release()
         needleDown = false
         spinStart = nil
         press?.minimumPressDuration = 0.22
@@ -476,6 +480,7 @@ final class DiscView: UIView {
         case .began:
             guard distance < discDiameter / 2 + 24 else { return }
             spinStart = (angle(of: point), 0)
+            DiscSound.shared.grab()
         case .changed:
             guard let start = spinStart else { return }
             let now = angle(of: point)
@@ -488,7 +493,9 @@ final class DiscView: UIView {
             // 한가운데를 지나 건너뛴 각도는 돌린 것으로 치지 않는다.
             guard abs(delta) < 1 else { return }
             // 반대로는 뻑뻑하게 조금만 밀린다.
+            let before = turned
             turned = max(turned + (turned + delta < 0 ? delta * 0.2 : delta), -0.2)
+            DiscSound.shared.turn(by: turned - before, amount: turned / launchTurn, .rising)
             showTurn()
             if turned >= launchTurn { launch() }
         default:
@@ -509,6 +516,7 @@ final class DiscView: UIView {
         CATransaction.setDisableActions(spinStart != nil)
         progress.strokeEnd = amount
         CATransaction.commit()
+        onLaunchTurn(amount)
     }
 
     /// 손을 놓아도 디스크가 저절로 계속 돌며 게임으로 넘어간다.
@@ -518,6 +526,7 @@ final class DiscView: UIView {
         spinStart = nil
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         for line in [guide, guideHead, progress] { line.opacity = 0 }
+        DiscSound.shared.finish(.rising)
         turned += .pi * 0.9
         UIView.animate(withDuration: 1.1, delay: 0, options: .curveEaseOut) { self.applyRotation() }
         tonearm?.ride(for: 1.1)
