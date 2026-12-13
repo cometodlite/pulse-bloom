@@ -116,6 +116,29 @@ final class SettingsViewController: UIViewController {
             Settings.frameRate = rates[frames.selectedSegmentIndex]
         }, for: .valueChanged)
 
+        // 노트 속도
+        let speedValue = UI.label(size: 16, weight: .semibold)
+        let speedStepper = UIStepper()
+        speedStepper.minimumValue = Settings.noteSpeeds.lowerBound
+        speedStepper.maximumValue = Settings.noteSpeeds.upperBound
+        speedStepper.stepValue = Settings.noteSpeedStep
+        speedStepper.value = Settings.noteSpeed
+        speedStepper.accessibilityLabel = "노트 속도"
+        let showSpeed = {
+            speedValue.text = String(format: "%.1f배", Settings.noteSpeed)
+            speedStepper.accessibilityValue = speedValue.text
+        }
+        showSpeed()
+        speedStepper.addAction(UIAction { _ in
+            Settings.noteSpeed = speedStepper.value
+            showSpeed()
+        }, for: .valueChanged)
+        speedValue.setContentHuggingPriority(.required, for: .horizontal)
+        let speedControl = UIStackView(arrangedSubviews: [speedValue, speedStepper])
+        speedControl.alignment = .center
+        speedControl.spacing = 12
+        speedControl.setContentHuggingPriority(.required, for: .horizontal)
+
         // 채보 크기
         let sizes = UISegmentedControl(items: Settings.NoteSize.allCases.map(\.title))
         sizes.selectedSegmentIndex = Settings.noteSize.rawValue
@@ -140,6 +163,8 @@ final class SettingsViewController: UIViewController {
                              note("켜면 노트를 자동으로 칩니다. 채보 구경용이라 기록은 저장되지 않아요")]),
             section("프레임", [frames,
                               note("이 기기의 화면은 최대 \(maximum)fps · 무제한은 화면 최대치로 그립니다")]),
+            section("노트 속도", [row("내려오는 속도", speedControl),
+                               note("1.0배가 채보의 원래 속도예요. 음악과 판정은 바뀌지 않아요")]),
             section("채보 크기", [sizes]),
             section("카메라 연출", [camera,
                                 note("채보에 따라 화면이 기울거나 줌인돼요. 어지러우면 약하게나 끄기로 바꾸세요")]),

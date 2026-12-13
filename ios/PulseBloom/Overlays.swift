@@ -205,7 +205,7 @@ final class PauseOverlay: Overlay {
         case .changed:
             disc.transform = CGAffineTransform(translationX: move.x * 0.15, y: y)
             let far = min(max(-y / exitPull, 0), 1)
-            DiscSound.shared.turn(by: (y - pulled) / (disc.bounds.width / 2), amount: 0, .falling)
+            DiscSound.shared.turn(by: (y - pulled) / (disc.bounds.width / 2), amount: far, .falling)
             pulled = y
             for view in [arrow, cancel] { view.alpha = 1 - far }
         case .ended where y < -exitPull || (y < -30 && pan.velocity(in: self).y < -650):

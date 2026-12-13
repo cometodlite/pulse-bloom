@@ -390,14 +390,13 @@ final class GameScene: SKScene {
 
     /// 배경에서 천천히 떠오르는 물감 방울
     private func addDriftingLights() {
-        for _ in 0..<9 {
-            let light = SKSpriteNode(texture: GameScene.blotTexture)
-            light.zRotation = .random(in: 0...(2 * .pi))
-            let side = CGFloat.random(in: 70...220)
+        for index in 0..<6 {
+            let light = SKSpriteNode(texture: GameScene.dropTexture)
+            let side = CGFloat.random(in: 60...240)
             light.size = CGSize(width: side, height: side)
-            light.color = theme.accent
+            light.color = index % 3 == 2 ? Watercolor.secondPigment(theme) : theme.accent
             light.colorBlendFactor = 1
-            light.alpha = .random(in: 0.05...0.14)
+            light.alpha = .random(in: 0.05...0.12)
             light.position = CGPoint(x: .random(in: 0...size.width), y: .random(in: 0...size.height))
             light.zPosition = -8
             addChild(light)
@@ -446,7 +445,7 @@ final class GameScene: SKScene {
         progressBar.size.width = 0
         resetCamera()
         showTitleCard()
-        play(player, from: -(chart.approach + 2))
+        play(player, from: -(approach + 2))
     }
 
     /// 노트가 나오기 전에 곡 이름을 잠깐 보여준다.
@@ -529,7 +528,7 @@ final class GameScene: SKScene {
     /// 박자를 다시 잡을 수 있게 2초 앞에서부터 이어서 재생한다.
     private func resumeGame() {
         guard let player else { return }
-        play(player, from: max(pausedPosition - 2, -(chart.approach + 2)))
+        play(player, from: max(pausedPosition - 2, -(approach + 2)))
     }
 
     private func quitGame() {
@@ -830,7 +829,7 @@ final class GameScene: SKScene {
             if live.state == .waiting {
                 // 채보는 시간순이라, 아직 안 보일 노트를 만나면 뒤는 볼 필요 없다.
                 // 변속 때문에 시간 대신 화면 거리로 본다.
-                if scroll.distance(note.t) - scroll.distance(now) > chart.approach { break }
+                if scroll.distance(note.t) - scroll.distance(now) > approach { break }
                 spawn(live)
                 spawned = index + 1
             }
@@ -911,7 +910,10 @@ final class GameScene: SKScene {
     /// 플로잉: 손가락이 노트 가운데에서 이만큼 안쪽이면 그 노트를 친 것으로 본다.
     private var keyTolerance: CGFloat { keyWidth / 2 + radius * 0.8 }
 
-    private var fallSpeed: CGFloat { (size.height - baseLineY) / CGFloat(chart.approach) }
+    /// 노트가 화면 위에서 판정선까지 내려오는 시간(초). 채보의 값에 설정의 노트 속도를 반영한다.
+    private lazy var approach = chart.approach / Settings.noteSpeed
+
+    private var fallSpeed: CGFloat { (size.height - baseLineY) / CGFloat(approach) }
 
     /// AP 옵션이나 기믹으로 판정선을 숨기는 때인지. 플로잉은 링이 없어 판정선이 유일한 기준이므로 숨기지 않는다.
     private func hidesLine(at now: Double) -> Bool {
@@ -1333,7 +1335,7 @@ final class GameScene: SKScene {
     private func positionCircle(_ live: LiveNote, now: Double) {
         guard let node = live.node else { return }
         let untilHit = live.note.t - now
-        let remainingApproach = CGFloat(min(max(untilHit / chart.approach, 0), 1))
+        let remainingApproach = CGFloat(min(max(untilHit / approach, 0), 1))
         live.approachCircle?.setScale(1 + 2 * remainingApproach)
         live.approachCircle?.isHidden = live.state == .held
         node.alpha = min(1, (1 - remainingApproach) * 4)
@@ -2196,7 +2198,7 @@ final class GameScene: SKScene {
     }
 
     /// 배경에 떠다니는 물감 방울
-    private static let blotTexture = SKTexture(image: Watercolor.blotImage)
+    private static let dropTexture = SKTexture(image: Watercolor.dropImage)
 
     /// 가운데가 밝고 가장자리로 사라지는 둥근 빛
     private static let glowTexture: SKTexture = {

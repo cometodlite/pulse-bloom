@@ -3,12 +3,17 @@ import UIKit
 
 /// 첫 화면. 종이 위에 PACK 1 상자가 놓여 있다.
 /// 상자를 누르면 뚜껑이 열리며 상자 안을 위에서 내려다보고,
-/// 안에 든 BEGIN 앨범(디스크가 꽂힌 슬리브)을 누르면 곡 선택 화면이 열린다.
+/// 안에 든 앨범(디스크가 꽂힌 슬리브: BEGIN, BLOOM)을 누르면 그 팩의 곡 선택 화면이 열린다.
 /// 앨범을 누르기 전까지는 메인 화면 음악을 먹먹하게(미리듣기와 같은 저역 통과) 튼다.
 final class PackBoxViewController: UIViewController {
     private let songs: [Song]
     private let packName = "PACK 1"
-    private let albumPack = "BEGIN"
+    /// 상자에 든 앨범. 자리와 기울기, 물감 색만 다르다.
+    private static let albumSpecs: [(pack: String, center: CGPoint, tilt: CGFloat, pigments: [UIColor])] = [
+        ("BEGIN", CGPoint(x: 118, y: 90), -0.06, pigments),
+        ("BLOOM", CGPoint(x: 182, y: 210), 0.05,
+         [UIColor(hex: 0xf0a08c), UIColor(hex: 0xb79be0), UIColor(hex: 0xf3cf7a)]),
+    ]
     private var music: PreviewPlayer?
     private var isOpen = false
     private var busy = false
@@ -21,11 +26,10 @@ final class PackBoxViewController: UIViewController {
     private let body = UIView()
     // 열린 상자 (위에서 내려다본 모습)
     private let openBox = UIView()
-    private let album = UIView()
-    private let disc = UIView()
+    private var albums: [AlbumView] = []
     private let hint = UI.label(size: 12, weight: .semibold, alpha: 0.45)
     private let wordmark = UILabel()
-    /// 앱을 켤 때 한 번 나오는 물감 번짐 인트로 (-autoplay, -nointro 면 건너뜀)
+    /// 앱을 켤 때 한 번 나오는 디스크 인트로 (-autoplay, -nointro 면 건너뜀)
     private var intro: IntroView?
 
     /// 상자에 번지는 물감 색: BEGIN 곡들의 색
@@ -79,9 +83,15 @@ final class PackBoxViewController: UIViewController {
         if !arguments.contains("-autoplay"), !arguments.contains("-nointro") {
             let intro = IntroView(frame: view.bounds)
             intro.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            intro.onFinish = { [weak self] in
+            intro.onLeave = { [weak self] withDisc in
+                // 디스크를 받으려고 뚜껑을 미리 열어 둔다. 아직 인트로 종이에 가려 있다.
+                if withDisc { self?.openLid() }
+                self?.playMusic()
+            }
+            intro.onFinish = { [weak self] disc in
                 self?.wordmark.alpha = 1
                 self?.intro = nil
+                if let disc { self?.receive(disc) }
             }
             wordmark.alpha = 0
             view.addSubview(intro)
@@ -93,15 +103,18 @@ final class PackBoxViewController: UIViewController {
         super.viewDidAppear(animated)
         // 화면 확인용: -autoplay 면 바로 곡 선택으로
         if ProcessInfo.processInfo.arguments.contains("-autoplay"), presentedViewController == nil {
-            openSongSelect(animated: false)
+            openSongSelect("BEGIN", animated: false)
             return
         }
         if let intro {
             view.layoutIfNeeded()
             intro.wordmarkTarget = wordmark.frame
+            // 뚜껑 바로 위. 여기서 디스크를 넘겨받아 상자에 넣는다.
+            intro.discTarget = view.convert(CGPoint(x: lid.center.x, y: -62), from: closedBox)
             intro.play()
+        } else if presentedViewController == nil {
+            playMusic()
         }
-        if presentedViewController == nil { playMusic() }
     }
 
     // MARK: - 닫힌 상자
@@ -123,7 +136,7 @@ final class PackBoxViewController: UIViewController {
         let name = UI.label(size: 30, weight: .heavy, serif: true)
         name.attributedText = NSAttributedString(string: packName, attributes: [.kern: 1.2])
         let sub = UI.label(size: 11, weight: .bold, alpha: 0.55)
-        sub.attributedText = NSAttributedString(string: albumPack, attributes: [.kern: 3])
+        sub.attributedText = NSAttributedString(string: Self.albumSpecs.map(\.pack).joined(separator: " · "), attributes: [.kern: 3])
         let labels = UI.column([name, sub], spacing: 2)
         labels.alignment = .center
         labels.translatesAutoresizingMaskIntoConstraints = false
@@ -164,6 +177,39 @@ final class PackBoxViewController: UIViewController {
         closedBox.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapBox)))
     }
 
+    private static let openedLid: CATransform3D = {
+        var perspective = CATransform3DIdentity
+        perspective.m34 = -1 / 500
+        return CATransform3DRotate(CATransform3DTranslate(perspective, 0, -6, 0), .pi * 0.62, 1, 0, 0)
+    }()
+
+    // MARK: - 인트로 디스크 받기
+
+    private func openLid() {
+        busy = true
+        lid.layer.transform = Self.openedLid
+        lid.alpha = 0
+    }
+
+    /// 인트로의 디스크가 상자 앞면 뒤로 쏙 들어가고 뚜껑이 닫힌다.
+    private func receive(_ disc: UIView) {
+        disc.center = closedBox.convert(disc.center, from: view)
+        closedBox.insertSubview(disc, belowSubview: body)
+        UIView.animate(withDuration: 0.36, delay: 0.04, options: [.curveEaseIn], animations: {
+            disc.center = CGPoint(x: self.body.center.x, y: self.body.center.y + 8)
+        }, completion: { _ in
+            disc.removeFromSuperview()
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            self.closedBox.transform = CGAffineTransform(scaleX: 1.025, y: 0.975)
+            UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0,
+                           options: [], animations: {
+                self.closedBox.transform = .identity
+                self.lid.layer.transform = CATransform3DIdentity
+                self.lid.alpha = 1
+            }, completion: { _ in self.busy = false })
+        })
+    }
+
     // MARK: - 열린 상자 (위에서 본 모습)
 
     private func buildOpenBox() {
@@ -192,81 +238,28 @@ final class PackBoxViewController: UIViewController {
         floor.layer.addSublayer(inner)
         openBox.addSubview(floor)
 
-        // 앨범에 꽂힌 디스크: 슬리브 오른쪽으로 반쯤 나와 있다.
-        let sleeve: CGFloat = 176
-        disc.frame = CGRect(x: 0, y: 0, width: sleeve - 8, height: sleeve - 8)
-        disc.layer.cornerRadius = disc.bounds.width / 2
-        disc.backgroundColor = Theme.ink
-        for ring in stride(from: 0.92, through: 0.5, by: -0.14) {
-            let groove = CAShapeLayer()
-            let r = disc.bounds.width / 2 * ring
-            groove.path = UIBezierPath(arcCenter: CGPoint(x: disc.bounds.midX, y: disc.bounds.midY), radius: r,
-                                       startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
-            groove.fillColor = UIColor.clear.cgColor
-            groove.strokeColor = UIColor.white.withAlphaComponent(0.08).cgColor
-            groove.lineWidth = 1
-            disc.layer.addSublayer(groove)
+        for spec in Self.albumSpecs {
+            let packSongs = Pack.all.first { $0.name == spec.pack }?.songIDs ?? []
+            let count = songs.filter { packSongs.contains($0.id) }.count
+            guard count > 0 else { continue }
+            let album = AlbumView(pack: spec.pack, count: count, tilt: spec.tilt,
+                                  art: Self.washImage(size: CGSize(width: AlbumView.sleeve, height: AlbumView.sleeve),
+                                                      seed: "album-\(spec.pack)", pigments: spec.pigments),
+                                  label: Self.washImage(size: CGSize(width: 40, height: 40),
+                                                        seed: "label-\(spec.pack)", pigments: spec.pigments),
+                                  hole: Self.kraftDeep)
+            album.center = spec.center
+            album.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapAlbum(_:))))
+            openBox.addSubview(album)
+            albums.append(album)
         }
-        let label = UIImageView(image: Self.washImage(size: CGSize(width: 56, height: 56), seed: "label"))
-        label.backgroundColor = Watercolor.paper
-        label.frame = CGRect(x: 0, y: 0, width: 56, height: 56)
-        label.center = CGPoint(x: disc.bounds.midX, y: disc.bounds.midY)
-        label.layer.cornerRadius = 28
-        label.clipsToBounds = true
-        disc.addSubview(label)
-        let hole = UIView(frame: CGRect(x: 0, y: 0, width: 8, height: 8))
-        hole.center = label.center
-        hole.backgroundColor = Self.kraftDeep
-        hole.layer.cornerRadius = 4
-        disc.addSubview(hole)
-
-        album.frame = CGRect(x: 0, y: 0, width: sleeve + 60, height: sleeve)
-        album.center = CGPoint(x: openBox.bounds.midX - 12, y: openBox.bounds.midY)
-        disc.center = CGPoint(x: sleeve / 2 + 52, y: sleeve / 2)
-        album.addSubview(disc)
-
-        let cover = UIView(frame: CGRect(x: 0, y: 0, width: sleeve, height: sleeve))
-        cover.backgroundColor = .white
-        cover.layer.cornerRadius = 6
-        cover.layer.borderWidth = 1
-        cover.layer.borderColor = Theme.ink.withAlphaComponent(0.12).cgColor
-        cover.layer.shadowColor = Theme.ink.cgColor
-        cover.layer.shadowOpacity = 0.18
-        cover.layer.shadowRadius = 8
-        cover.layer.shadowOffset = CGSize(width: 2, height: 6)
-        let art = UIImageView(image: Self.washImage(size: cover.bounds.size, seed: "album"))
-        art.frame = cover.bounds
-        art.layer.cornerRadius = 6
-        art.clipsToBounds = true
-        cover.addSubview(art)
-        let title = UI.label(size: 26, weight: .heavy, serif: true)
-        title.attributedText = NSAttributedString(string: albumPack, attributes: [.kern: 1.2])
-        let count = songs.filter { song in Pack.all.first { $0.name == albumPack }?.songIDs.contains(song.id) == true }.count
-        let caption = UI.label(size: 10, weight: .bold, alpha: 0.55)
-        caption.attributedText = NSAttributedString(string: "\(count) SONGS", attributes: [.kern: 2])
-        let text = UI.column([title, caption], spacing: 2)
-        text.alignment = .leading
-        text.translatesAutoresizingMaskIntoConstraints = false
-        cover.addSubview(text)
-        NSLayoutConstraint.activate([
-            text.leadingAnchor.constraint(equalTo: cover.leadingAnchor, constant: 16),
-            text.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -14),
-        ])
-        album.addSubview(cover)
-        album.transform = CGAffineTransform(rotationAngle: -0.06)
-        openBox.addSubview(album)
-
-        album.isAccessibilityElement = true
-        album.accessibilityLabel = "\(albumPack) 앨범 열기"
-        album.accessibilityTraits = .button
-        album.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapAlbum)))
         // 열린 상자의 빈 곳을 누르면 다시 닫는다.
         let close = UITapGestureRecognizer(target: self, action: #selector(tapOpenBox(_:)))
         openBox.addGestureRecognizer(close)
     }
 
     private static var washes: [String: UIImage] = [:]
-    private static func washImage(size: CGSize, seed: String) -> UIImage {
+    private static func washImage(size: CGSize, seed: String, pigments: [UIColor] = pigments) -> UIImage {
         let key = "\(seed)-\(size.width)x\(size.height)"
         if let image = washes[key] { return image }
         let image = UIGraphicsImageRenderer(size: size).image { context in
@@ -275,9 +268,10 @@ final class PackBoxViewController: UIViewController {
             for (index, spot) in spots.enumerated() {
                 Watercolor.blot(center: CGPoint(x: size.width * spot.x, y: size.height * spot.y),
                                 radius: max(size.width, size.height) * 0.42, color: pigments[index],
-                                in: context.cgContext, random: &random, layers: 10, opacity: 0.045)
+                                in: context.cgContext, random: &random, layers: 10, opacity: 0.045, edge: false)
             }
         }
+        .blurred(radius: max(size.width, size.height) * 0.05)
         washes[key] = image
         return image
     }
@@ -300,16 +294,13 @@ final class PackBoxViewController: UIViewController {
         busy = true
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         // 1) 뚜껑이 뒤로 젖혀지며 열린다.
-        var perspective = CATransform3DIdentity
-        perspective.m34 = -1 / 500
-        let opened = CATransform3DRotate(CATransform3DTranslate(perspective, 0, -6, 0), .pi * 0.62, 1, 0, 0)
         UIView.animate(withDuration: 0.12, animations: {
             self.closedBox.transform = CGAffineTransform(scaleX: 1.03, y: 0.97)
         }, completion: { _ in
             UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.2,
                            options: [], animations: {
                 self.closedBox.transform = .identity
-                self.lid.layer.transform = opened
+                self.lid.layer.transform = Self.openedLid
                 self.lid.alpha = 0.0
             }, completion: { _ in
                 // 2) 상자 안으로 다가가 위에서 내려다본다.
@@ -333,7 +324,7 @@ final class PackBoxViewController: UIViewController {
     }
 
     @objc private func tapOpenBox(_ tap: UITapGestureRecognizer) {
-        guard !busy, isOpen, !album.frame.contains(tap.location(in: openBox)) else { return }
+        guard !busy, isOpen, !albums.contains(where: { $0.frame.contains(tap.location(in: openBox)) }) else { return }
         busy = true
         UIView.animate(withDuration: 0.3, animations: {
             self.openBox.alpha = 0
@@ -346,31 +337,30 @@ final class PackBoxViewController: UIViewController {
         })
     }
 
-    @objc private func tapAlbum() {
-        guard !busy, isOpen else { return }
+    @objc private func tapAlbum(_ tap: UITapGestureRecognizer) {
+        guard !busy, isOpen, let album = tap.view as? AlbumView else { return }
         busy = true
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         // 앨범을 집어 들면 디스크가 슬리브에서 조금 더 빠져나온다.
+        openBox.bringSubviewToFront(album)
         UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0,
                        options: [], animations: {
-            self.album.transform = CGAffineTransform(rotationAngle: 0).scaledBy(x: 1.08, y: 1.08)
-            self.disc.transform = CGAffineTransform(translationX: 34, y: 0).rotated(by: .pi / 3)
+            album.pull()
         }, completion: { _ in
-            self.openSongSelect(animated: true)
+            self.openSongSelect(album.pack, animated: true)
         })
     }
 
-    private func openSongSelect(animated: Bool) {
+    private func openSongSelect(_ pack: String, animated: Bool) {
         stopMusic()
-        let select = SongSelectViewController(songs: songs, startPack: albumPack)
+        let select = SongSelectViewController(songs: songs, startPack: pack)
         select.modalPresentationStyle = .fullScreen
         select.modalTransitionStyle = .crossDissolve
         select.onClose = { [weak self, weak select] in
             select?.dismiss(animated: true) { self?.playMusic() }
         }
         present(select, animated: animated) {
-            self.album.transform = CGAffineTransform(rotationAngle: -0.06)
-            self.disc.transform = .identity
+            self.albums.forEach { $0.rest() }
             self.busy = false
         }
     }
@@ -394,6 +384,7 @@ final class PackBoxViewController: UIViewController {
 
     /// 앱이 뒤로 가면 부른다: 지금 위에 떠 있는 화면에 맞게 소리를 멈춘다.
     func interrupt() {
+        intro?.cut()
         stopMusic(fading: false)
         guard let select = presentedViewController as? SongSelectViewController else { return }
         if let game = select.presentedViewController as? GameViewController {
@@ -401,5 +392,96 @@ final class PackBoxViewController: UIViewController {
         } else {
             select.stopPreview(fading: false)
         }
+    }
+}
+
+/// 상자 안의 앨범 하나: 종이 슬리브 오른쪽으로 디스크가 반쯤 나와 있다.
+private final class AlbumView: UIView {
+    static let sleeve: CGFloat = 120
+
+    let pack: String
+    private let tilt: CGFloat
+    private let disc = UIView()
+
+    init(pack: String, count: Int, tilt: CGFloat, art: UIImage, label: UIImage, hole holeColor: UIColor) {
+        self.pack = pack
+        self.tilt = tilt
+        let sleeve = Self.sleeve
+        super.init(frame: CGRect(x: 0, y: 0, width: sleeve + 42, height: sleeve))
+
+        disc.frame = CGRect(x: 0, y: 0, width: sleeve - 6, height: sleeve - 6)
+        disc.layer.cornerRadius = disc.bounds.width / 2
+        disc.backgroundColor = Theme.ink
+        let middle = CGPoint(x: disc.bounds.midX, y: disc.bounds.midY)
+        for ring in stride(from: 0.92, through: 0.5, by: -0.14) {
+            let groove = CAShapeLayer()
+            groove.path = UIBezierPath(arcCenter: middle, radius: disc.bounds.width / 2 * ring,
+                                       startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
+            groove.fillColor = UIColor.clear.cgColor
+            groove.strokeColor = UIColor.white.withAlphaComponent(0.08).cgColor
+            groove.lineWidth = 1
+            disc.layer.addSublayer(groove)
+        }
+        let sticker = UIImageView(image: label)
+        sticker.backgroundColor = Watercolor.paper
+        sticker.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        sticker.center = middle
+        sticker.layer.cornerRadius = 20
+        sticker.clipsToBounds = true
+        disc.addSubview(sticker)
+        let hole = UIView(frame: CGRect(x: 0, y: 0, width: 6, height: 6))
+        hole.center = middle
+        hole.backgroundColor = holeColor
+        hole.layer.cornerRadius = 3
+        disc.addSubview(hole)
+        disc.center = CGPoint(x: sleeve / 2 + 38, y: sleeve / 2)
+        addSubview(disc)
+
+        let cover = UIView(frame: CGRect(x: 0, y: 0, width: sleeve, height: sleeve))
+        cover.backgroundColor = .white
+        cover.layer.cornerRadius = 5
+        cover.layer.borderWidth = 1
+        cover.layer.borderColor = Theme.ink.withAlphaComponent(0.12).cgColor
+        cover.layer.shadowColor = Theme.ink.cgColor
+        cover.layer.shadowOpacity = 0.18
+        cover.layer.shadowRadius = 7
+        cover.layer.shadowOffset = CGSize(width: 2, height: 5)
+        let picture = UIImageView(image: art)
+        picture.frame = cover.bounds
+        picture.layer.cornerRadius = 5
+        picture.clipsToBounds = true
+        cover.addSubview(picture)
+        let title = UI.label(size: 20, weight: .heavy, serif: true)
+        title.attributedText = NSAttributedString(string: pack, attributes: [.kern: 1])
+        let caption = UI.label(size: 9, weight: .bold, alpha: 0.55)
+        caption.attributedText = NSAttributedString(string: "\(count) SONGS", attributes: [.kern: 1.6])
+        let text = UI.column([title, caption], spacing: 1)
+        text.alignment = .leading
+        text.translatesAutoresizingMaskIntoConstraints = false
+        cover.addSubview(text)
+        NSLayoutConstraint.activate([
+            text.leadingAnchor.constraint(equalTo: cover.leadingAnchor, constant: 12),
+            text.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -10),
+        ])
+        addSubview(cover)
+        rest()
+
+        isAccessibilityElement = true
+        accessibilityLabel = "\(pack) 앨범 열기"
+        accessibilityTraits = .button
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// 상자에 놓인 모습
+    func rest() {
+        transform = CGAffineTransform(rotationAngle: tilt)
+        disc.transform = .identity
+    }
+
+    /// 집어 든 모습: 디스크가 조금 더 빠져나온다.
+    func pull() {
+        transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+        disc.transform = CGAffineTransform(translationX: 24, y: 0).rotated(by: .pi / 3)
     }
 }

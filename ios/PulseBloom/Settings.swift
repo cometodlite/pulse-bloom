@@ -92,6 +92,24 @@ enum Settings {
         set { store.set(newValue.rawValue, forKey: "cameraMotion") }
     }
 
+    /// 노트 속도 배율. 1이 채보에 적힌 속도이고, 노트가 내려오는 빠르기만 바뀐다 (판정·음악은 그대로).
+    static let noteSpeeds = 0.5...2.0
+    static let noteSpeedStep = 0.1
+
+    static var noteSpeed: Double {
+        get {
+            guard store.object(forKey: "noteSpeed") != nil else { return 1 }
+            return snapped(store.double(forKey: "noteSpeed"))
+        }
+        set { store.set(snapped(newValue), forKey: "noteSpeed") }
+    }
+
+    /// 0.1 단위로 맞추고 범위 안에 넣는다
+    private static func snapped(_ speed: Double) -> Double {
+        let stepped = (speed / noteSpeedStep).rounded() / (1 / noteSpeedStep).rounded()
+        return min(max(stepped, noteSpeeds.lowerBound), noteSpeeds.upperBound)
+    }
+
     enum NoteSize: Int, CaseIterable {
         case small, medium, large
 

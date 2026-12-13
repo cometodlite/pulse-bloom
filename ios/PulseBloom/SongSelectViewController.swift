@@ -523,8 +523,9 @@ final class SongSelectViewController: UIViewController, UIScrollViewDelegate, UI
         let image = UIGraphicsImageRenderer(size: size).image { context in
             var random = Watercolor.Random("glow")
             Watercolor.blot(center: CGPoint(x: size.width * 0.5, y: size.height * 1.22), radius: size.width * 0.5,
-                            color: color, in: context.cgContext, random: &random, layers: 12, opacity: 0.05)
+                            color: color, in: context.cgContext, random: &random, layers: 12, opacity: 0.05, edge: false)
         }
+        .blurred(radius: 9)
         glows[color] = image
         return image
     }

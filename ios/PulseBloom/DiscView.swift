@@ -145,8 +145,8 @@ final class DiscView: UIView {
                             color: theme.accent, in: cg, random: &random, opacity: 0.04)
             Watercolor.blot(center: CGPoint(x: side * 0.7, y: side * 0.75), radius: side * 0.4,
                             color: Watercolor.secondPigment(theme), in: cg, random: &random, opacity: 0.025)
-            Watercolor.drawGrain(in: cg, rect: CGRect(x: 0, y: 0, width: side, height: side), dark: true)
         }
+        .blurred(radius: side * 0.05).withGrain()
         washes[song.id] = image
         return image
     }
@@ -352,8 +352,8 @@ final class DiscView: UIView {
                 Watercolor.blot(center: CGPoint(x: side * x, y: side * y), radius: side * 0.36,
                                 color: color, in: cg, random: &random, opacity: 0.035)
             }
-            Watercolor.drawGrain(in: cg, rect: CGRect(x: 0, y: 0, width: side, height: side), dark: true)
         }
+        .blurred(radius: side * 0.05).withGrain()
         dyes[song.id] = image
         return image
     }

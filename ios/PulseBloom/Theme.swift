@@ -23,6 +23,11 @@ struct SongTheme {
         case "blue-shiny": SongTheme(0x164e78, 0x061224, 0x6ce5ff)
         case "lunatic-dive": SongTheme(0x2a1459, 0x070414, 0x56d8ff)
         case "unfold-the-mind-leaf": SongTheme(0x1b5c3e, 0x06140d, 0x7effb2)
+        case "stars-entire": SongTheme(0x2b3f7a, 0x080d1f, 0xffe08a)
+        case "space-forest": SongTheme(0x14505a, 0x05141a, 0x9be8c8)
+        case "suki-desu": SongTheme(0x8a2f55, 0x1c0812, 0xffa3c4)
+        case "bitcrush": SongTheme(0x1d4a8f, 0x060e20, 0x8ff05e)
+        case "detonation-code": SongTheme(0x7a1f1f, 0x180606, 0xff7a4d)
         default: SongTheme(0x3d2c74, 0x0e0922, 0xb9a2ff)
         }
     }
@@ -44,14 +49,15 @@ enum BloomArt {
             var random = Watercolor.Random(song.id)
             Watercolor.paper.setFill()
             cg.fill(CGRect(origin: .zero, size: size))
-            // 바탕 번짐: 곡의 짙은 색 위에 밝은 색
-            Watercolor.blot(center: center, radius: side * 0.5, color: theme.top, in: cg, random: &random,
-                            layers: 18, opacity: 0.05)
+            // 바탕 번짐: 짙은 색은 얼룩처럼 탁해 보여서, 맑은 두 색만 옅게 푼다
+            Watercolor.blot(center: CGPoint(x: side * 0.6, y: side * 0.6), radius: side * 0.46,
+                            color: Watercolor.secondPigment(theme), in: cg, random: &random,
+                            layers: 18, opacity: 0.035)
             Watercolor.blot(center: CGPoint(x: side * 0.4, y: side * 0.38), radius: side * 0.32,
                             color: theme.accent, in: cg, random: &random, layers: 16, opacity: 0.07)
             // 꽃잎 두 겹. 한 장씩 따로 번지게 칠한다.
             for (layer, length) in [0.44, 0.28].enumerated() {
-                let color = layer == 0 ? theme.accent : theme.accent.mixed(with: theme.top, 0.45)
+                let color = layer == 0 ? theme.accent : theme.accent.deepened
                 for index in 0..<petals {
                     let turn = (CGFloat(index) + CGFloat(layer) * 0.5) * 2 * .pi / CGFloat(petals)
                     let reach = side * length
@@ -79,6 +85,13 @@ enum BloomArt {
 }
 
 extension UIColor {
+    /// 같은 색을 진하게 푼 물감. 짙은 색을 섞으면 회색으로 탁해져서 채도만 올린다.
+    var deepened: UIColor {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return UIColor(hue: h, saturation: min(1, s * 1.4 + 0.08), brightness: b * 0.88, alpha: a)
+    }
+
     convenience init(hex: Int) {
         self.init(red: CGFloat((hex >> 16) & 255) / 255,
                   green: CGFloat((hex >> 8) & 255) / 255,

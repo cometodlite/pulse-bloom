@@ -222,7 +222,7 @@ final class NoteEffects {
         }
     }
 
-    /// 가장자리가 진한 수채화 얼룩
+    /// 부드럽게 번지는 수채화 물감
     private func wash(at point: CGPoint, color: UIColor, to size: CGFloat, alpha: CGFloat, life: CGFloat) {
         add(Bool.random() ? .blotA : .blotB, at: point, color: color, size: radius * 1.2, to: radius * size * growth,
             alpha: alpha, life: life, aspect: flat ? 0.5 : 1, rotation: flat ? 0 : .random(in: 0...(2 * .pi)))
@@ -357,18 +357,14 @@ final class NoteEffects {
         case .drop:
             radial([(0, 0.75), (0.7, 0.85), (0.88, 1), (1, 0)])
         case .blotA, .blotB:
-            // 물이 마르며 가장자리에 물감이 모인 얼룩
-            let path = blot(reach: reach, waves: art == .blotA ? [(3, 0.06, 0.4), (7, 0.05, 2), (11, 0.03, 1)]
-                                                              : [(4, 0.07, 1.7), (6, 0.05, 0.3), (13, 0.03, 2.6)])
+            // 젖은 종이에 부드럽게 번지는 물감. 테두리를 그으면 마른 얼룩처럼 보인다.
+            let path = blot(reach: reach, waves: art == .blotA ? [(2, 0.04, 0.4), (3, 0.04, 2)]
+                                                              : [(2, 0.03, 1.7), (4, 0.025, 0.3)])
             cg.saveGState()
             cg.addPath(path)
             cg.clip()
-            radial([(0, 0.2), (0.55, 0.38), (1, 0.8)])
+            radial([(0, 0.45), (0.5, 0.5), (0.75, 0.4), (0.92, 0.08), (1, 0)])
             cg.restoreGState()
-            cg.addPath(path)
-            cg.setStrokeColor(white(0.85))
-            cg.setLineWidth(1.5)
-            cg.strokePath()
         case .ring:
             // 붓으로 그린 듯 굵기가 다른 고리
             cg.addPath(blot(reach: reach, waves: [(3, 0.02, 1), (5, 0.02, 2)]))

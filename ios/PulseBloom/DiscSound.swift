@@ -1,8 +1,9 @@
 import AVFoundation
 import os
+import QuartzCore
 
 /// 게임에 들어갈 때, 결과 화면, 일시정지에서 손으로 디스크를 돌리는 소리.
-/// 붓이 젖은 종이를 쓸고 가는 소리가 돌리는 속도를 따라오고, 돌린 만큼 물방울이 한 음씩 떨어진다.
+/// 돌린 만큼 부드러운 펠트 피아노가 한 음씩 화음을 펼치고, 빨리 돌릴수록 또렷하게 친다.
 /// (곡 선택 디스크는 음악 자체가 빨라지고 되감기는 `DiscPlayer`를 쓴다.)
 final class DiscSound {
     static let shared = DiscSound()
@@ -12,20 +13,27 @@ final class DiscSound {
         case rising
         /// 되돌리거나 나가는 돌리기: 음이 내려온다.
         case falling
+
+        /// 끝까지 돌리는 동안 펼쳐지는 음 (MIDI). 올라갈 때는 Fmaj9, 내려올 때는 Dm11로 내려앉는다.
+        fileprivate var steps: [Int] {
+            switch self {
+            case .rising: [53, 60, 64, 67, 69]
+            case .falling: [79, 76, 72, 69, 67]
+            }
+        }
     }
 
-    /// 어느 곡 위에서도 튀지 않게 5음 음계로만 떨어뜨린다 (Hz).
-    private static let scale: [Double] = [392.0, 440.0, 523.25, 587.33, 659.26, 783.99, 880.0, 1046.5]
-    /// 끝까지 돌리는 동안 떨어지는 물방울 수
-    private static let steps = 5
-
     private let engine = AVAudioEngine()
-    private let brush = Brush()
+    private let piano = Piano()
     private let queue = DispatchQueue(label: "disc-sound", qos: .userInitiated)
     /// 아래 둘은 `queue`에서만 쓴다.
     private var connected = false
     private var session = 0
+    /// 아래 셋은 메인 스레드에서만 쓴다.
     private var step = 0
+    private var lastTurn = 0.0
+    /// 손이 돌리는 빠르기 (초당 라디안)
+    private var speed = 0.0
 
     private init() {}
 
@@ -38,7 +46,7 @@ final class DiscSound {
             if !connected { connect() }
             engine.mainMixerNode.outputVolume = volume
             guard !engine.isRunning else { return }
-            brush.clear()
+            piano.clear()
             try? AVAudioSession.sharedInstance().setCategory(.playback)
             try? engine.start()
         }
@@ -48,7 +56,7 @@ final class DiscSound {
     func release() {
         queue.async { [self] in
             let last = session
-            queue.asyncAfter(deadline: .now() + 3) { [self] in
+            queue.asyncAfter(deadline: .now() + 4) { [self] in
                 if session == last { engine.stop() }
             }
         }
@@ -56,14 +64,15 @@ final class DiscSound {
 
     private func connect() {
         connected = true
-        let format = AVAudioFormat(standardFormatWithSampleRate: Brush.rate, channels: 2)!
-        let source = AVAudioSourceNode(format: format) { [brush] _, _, count, output in
-            brush.render(Int(count), into: UnsafeMutableAudioBufferListPointer(output))
+        piano.load()
+        let format = AVAudioFormat(standardFormatWithSampleRate: Piano.rate, channels: 2)!
+        let source = AVAudioSourceNode(format: format) { [piano] _, _, count, output in
+            piano.render(Int(count), into: UnsafeMutableAudioBufferListPointer(output))
             return noErr
         }
         let room = AVAudioUnitReverb()
         room.loadFactoryPreset(.mediumHall)
-        room.wetDryMix = 24
+        room.wetDryMix = 20
         engine.attach(source)
         engine.attach(room)
         engine.connect(source, to: room, format: format)
@@ -75,94 +84,121 @@ final class DiscSound {
     /// 손가락이 디스크를 잡았다.
     func grab() {
         step = 0
+        speed = 0
+        lastTurn = CACurrentMediaTime()
         prepare()
     }
 
     /// 디스크가 `angle`라디안 돌아 전체의 `amount`(0~1)에 왔다.
     func turn(by angle: CGFloat, amount: CGFloat, _ turn: Turn) {
-        brush.sweep(abs(Double(angle)), over: 0.06)
-        let reached = min(Int(amount * CGFloat(Self.steps + 1)), Self.steps)
+        let now = CACurrentMediaTime()
+        speed += (abs(Double(angle)) / max(now - lastTurn, 0.004) - speed) * 0.35
+        lastTurn = now
+        let notes = turn.steps
+        let reached = min(Int(amount * CGFloat(notes.count + 1)), notes.count)
         if reached > step {
-            let note = turn == .rising ? reached - 1 : Self.scale.count - 1 - reached
-            brush.drop(Self.scale[note], gain: 0.10 + 0.012 * Double(reached))
+            piano.play(notes[reached - 1], touch: 0.38 + 0.4 * min(speed / 6, 1))
         }
         step = reached
     }
 
-    /// 끝까지 돌렸다. 디스크가 혼자 더 도는 동안 붓 소리가 잦아들고, 물방울 셋이 잇달아 떨어진다.
+    /// 끝까지 돌렸다. 낮은 음이 깔리고 그 위로 남은 화음이 천천히 펼쳐진다.
     func finish(_ turn: Turn) {
         step = 0
-        brush.sweep(1.7, over: 0.34)
-        let notes = turn == .rising ? [5, 6, 7] : [2, 1, 0]
-        for (index, note) in notes.enumerated() {
-            brush.drop(Self.scale[note], gain: 0.15, after: Double(index) * 0.085)
+        switch turn {
+        case .rising: roll([41, 48, 72, 76, 79], touch: 0.62)
+        case .falling: roll([65, 60, 57, 50], touch: 0.56)
         }
-        // 마지막 음 아래에 낮은 울림을 깔아 내려앉는 느낌을 준다.
-        brush.drop(Self.scale[turn == .rising ? 2 : 0] / 2, gain: 0.13, after: 0.17, decay: 0.7)
     }
 
-    /// 디스크를 들어 올려 빼낸다: 종이가 스치며 멀어진다.
+    /// 디스크를 들어 올려 빼낸다: 조용히 내려앉는다.
     func slideOut() {
         step = 0
-        brush.sweep(1.6, over: 0.26)
-        brush.drop(Self.scale[4], gain: 0.10, after: 0.05)
-        brush.drop(Self.scale[1], gain: 0.10, after: 0.16, decay: 0.45)
+        roll([64, 57, 50], touch: 0.48)
+    }
+
+    // MARK: - 인트로
+
+    /// 인트로 디스크가 도는 동안 펼쳐지는 음의 수
+    static let introSteps = Turn.rising.steps.count
+    /// 바로 이어지는 메인 화면 음악이 F♯ 장조라서 반음 올려 친다.
+    private static let introShift = 1
+
+    /// 물감 방울이 종이에 닿는다.
+    func introDrop() {
+        piano.play(41, touch: 0.5, shift: Self.introShift)
+    }
+
+    /// 디스크가 돌며 `index`번째 음에 왔다.
+    func introStep(_ index: Int) {
+        piano.play(Turn.rising.steps[index], touch: 0.4 + 0.04 * Double(index), shift: Self.introShift)
+    }
+
+    /// 글자가 써지며 화음이 펼쳐진다.
+    func introChord() {
+        roll([41, 48, 72, 76, 79], touch: 0.58, shift: Self.introShift)
+    }
+
+    /// 손으로 펼쳐 치듯 간격과 세기를 조금씩 달리한다.
+    private func roll(_ notes: [Int], touch: Double, shift: Int = 0) {
+        var delay = 0.0
+        for note in notes {
+            piano.play(note, touch: touch * Double.random(in: 0.92...1.05), after: delay, shift: shift)
+            delay += Double.random(in: 0.070...0.095)
+        }
     }
 }
 
-/// 오디오 스레드에서 붓 소리와 물방울을 만든다.
-private final class Brush {
+/// 미리 만들어 둔 피아노 음(`scripts/disc-piano.py`)을 오디오 스레드에서 섞는다.
+private final class Piano {
     static let rate = 44_100.0
+    /// `scripts/disc-piano.py`의 NOTES, SLOT과 같아야 한다.
+    private static let notes = [41, 48, 50, 53, 57, 60, 64, 65, 67, 69, 72, 76, 79]
+    private static let slot = Int(3.0 * rate)
 
-    private struct Drop {
-        let frequency: Double
-        let gain: Double
-        let decay: Double
-        let pan: Double
-        /// 떨어진 뒤 흐른 시간 (초). 음수면 아직 기다린다.
-        var time: Double
-        var phase = 0.0
-    }
-
-    /// 조금씩 새어 나가는 물통. 남은 각도를 새는 시간으로 나누면 지금 속도가 된다.
-    private struct Sweep {
-        var angle: Double
-        let drain: Double
+    private struct Voice {
+        let start: Int
+        let gain: Float
+        /// 여리게 칠수록 어둡다 (한 번 거르는 저역 통과의 계수).
+        let open: Float
+        /// 표본을 읽는 빠르기. 반음 올리면 조금 빨라진다.
+        let rate: Double
+        /// 친 뒤 흐른 표본 수. 음수면 아직 기다린다.
+        var time: Int
+        var left: Float = 0
+        var right: Float = 0
     }
 
     private struct State {
-        var hand = 0.0
-        var sweeps: [Sweep] = []
-        var drops: [Drop] = []
-        var seed: UInt32 = 0x9e37_79b9
-        var low = (0.0, 0.0)
-        var body = (0.0, 0.0)
-        /// 종이 결에 걸리는 느낌을 내는 느린 흔들림
-        var grain = 0.0
+        var sheet: AVAudioPCMBuffer?
+        var voices: [Voice] = []
     }
 
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
-    /// `angle`라디안을 쓸었다. `over`초에 걸쳐 잦아든다.
-    func sweep(_ angle: Double, over seconds: Double) {
+    func load() {
+        guard let url = Bundle.main.url(forResource: "disc-piano", withExtension: "flac"),
+              let file = try? AVAudioFile(forReading: url),
+              let sheet = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: sheet)) != nil,
+              sheet.format.channelCount == 2, Int(sheet.frameLength) >= Self.notes.count * Self.slot
+        else { return assertionFailure("disc-piano.flac") }
+        state.withLockUnchecked { $0.sheet = sheet }
+    }
+
+    /// `touch`(0~1)는 건반을 누르는 세기, `shift`는 올려 칠 반음 수.
+    func play(_ note: Int, touch: Double, after delay: Double = 0, shift: Int = 0) {
+        guard let index = Self.notes.firstIndex(of: note) else { return assertionFailure("\(note)") }
+        let open = 1 - exp(-2 * Double.pi * (900 + 6500 * touch * touch) / Self.rate)
         state.withLockUnchecked {
-            if seconds <= 0.06 {
-                $0.hand += angle
-            } else {
-                $0.sweeps = [Sweep(angle: angle, drain: seconds)]
-            }
+            if $0.voices.count >= 16 { $0.voices.removeFirst() }
+            $0.voices.append(Voice(start: index * Self.slot, gain: Float(0.75 * touch), open: Float(open),
+                                   rate: pow(2, Double(shift) / 12),
+                                   time: -Int(delay * Self.rate)))
         }
     }
 
-    func drop(_ frequency: Double, gain: Double, after delay: Double = 0, decay: Double = 0.26) {
-        state.withLockUnchecked {
-            if $0.drops.count >= 12 { $0.drops.removeFirst() }
-            $0.drops.append(Drop(frequency: frequency, gain: gain, decay: decay,
-                                 pan: Double.random(in: 0.35...0.65), time: -delay))
-        }
-    }
-
-    func clear() { state.withLockUnchecked { $0 = State() } }
+    func clear() { state.withLockUnchecked { $0.voices.removeAll() } }
 
     func render(_ count: Int, into output: UnsafeMutableAudioBufferListPointer) {
         guard output.count >= 2,
@@ -171,52 +207,24 @@ private final class Brush {
         left.update(repeating: 0, count: count)
         right.update(repeating: 0, count: count)
         state.withLockUnchecked { state in
-            func noise() -> Double {
-                state.seed ^= state.seed << 13
-                state.seed ^= state.seed >> 17
-                state.seed ^= state.seed << 5
-                return Double(state.seed) / Double(UInt32.max) * 2 - 1
+            guard let sheet = state.sheet?.floatChannelData else { return }
+            for index in state.voices.indices {
+                var voice = state.voices[index]
+                for i in 0..<count {
+                    defer { voice.time += 1 }
+                    guard voice.time >= 0 else { continue }
+                    let place = Double(voice.time) * voice.rate
+                    let whole = Int(place)
+                    guard whole + 1 < Self.slot else { continue }
+                    let at = voice.start + whole, part = Float(place - Double(whole))
+                    voice.left += (sheet[0][at] + (sheet[0][at + 1] - sheet[0][at]) * part - voice.left) * voice.open
+                    voice.right += (sheet[1][at] + (sheet[1][at + 1] - sheet[1][at]) * part - voice.right) * voice.open
+                    left[i] += voice.left * voice.gain
+                    right[i] += voice.right * voice.gain
+                }
+                state.voices[index] = voice
             }
-            let step = 1 / Self.rate
-            for i in 0..<count {
-                var speed = state.hand / 0.06
-                state.hand -= state.hand * step / 0.06
-                for index in state.sweeps.indices {
-                    speed += state.sweeps[index].angle / state.sweeps[index].drain
-                    state.sweeps[index].angle -= state.sweeps[index].angle * step / state.sweeps[index].drain
-                }
-                // 초당 약 한 바퀴를 가장 센 붓질로 본다.
-                let push = min(speed / 7, 1)
-                if push > 0.0005 {
-                    state.grain += (noise() - state.grain) * 0.0035
-                    // 빠를수록 밝게 쓸린다.
-                    let open = 0.05 + 0.24 * push
-                    let level = 0.9 * push.squareRoot() * push.squareRoot().squareRoot()
-                        * max(0.25, 1 + state.grain * 9)
-                    state.low.0 += (noise() - state.low.0) * open
-                    state.low.1 += (noise() - state.low.1) * open
-                    state.body.0 += (state.low.0 - state.body.0) * 0.045
-                    state.body.1 += (state.low.1 - state.body.1) * 0.045
-                    left[i] += Float((state.low.0 - state.body.0) * level)
-                    right[i] += Float((state.low.1 - state.body.1) * level)
-                }
-                for index in state.drops.indices {
-                    let t = state.drops[index].time
-                    state.drops[index].time += step
-                    guard t >= 0 else { continue }
-                    let drop = state.drops[index]
-                    // 물방울처럼 살짝 아래에서 제 음으로 올라온다.
-                    state.drops[index].phase += drop.frequency * (1 - 0.2 * exp(-t / 0.016)) * step
-                    let angle = drop.phase * 2 * .pi
-                    let shape = (1 - exp(-t / 0.003)) * drop.gain
-                    let value = shape * (sin(angle) * exp(-t / drop.decay)
-                        + 0.22 * sin(angle * 2) * exp(-t / (drop.decay * 0.35)))
-                    left[i] += Float(value * (1 - drop.pan) * 2)
-                    right[i] += Float(value * drop.pan * 2)
-                }
-            }
-            state.sweeps.removeAll { $0.angle < 0.0005 }
-            state.drops.removeAll { $0.time > $0.decay * 8 }
+            state.voices.removeAll { $0.time >= Self.slot }
         }
     }
 }

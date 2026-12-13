@@ -43,7 +43,10 @@ enum Watercolor {
     private static func deform(_ points: [CGPoint], times: Int, variance: CGFloat,
                                random: inout Random) -> [CGPoint] {
         var points = points
+        var variance = variance
         for _ in 0..<times {
+            // 잘게 나눌수록 덜 흔들어야 가장자리가 너덜너덜해지지 않는다
+            defer { variance *= 0.7 }
             var next: [CGPoint] = []
             next.reserveCapacity(points.count * 2)
             for index in points.indices {
@@ -61,8 +64,14 @@ enum Watercolor {
     }
 
     private static func path(_ points: [CGPoint]) -> CGPath {
+        // 꼭짓점 사이를 곡선으로 이어 물이 번진 둥근 가장자리를 만든다
         let path = CGMutablePath()
-        path.addLines(between: points)
+        guard let first = points.first, let last = points.last else { return path }
+        func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        path.move(to: middle(last, first))
+        for index in points.indices {
+            path.addQuadCurve(to: middle(points[index], points[(index + 1) % points.count]), control: points[index])
+        }
         path.closeSubpath()
         return path
     }
@@ -119,7 +128,7 @@ enum Watercolor {
             for x in 0..<side {
                 let c = coarse[(y / 8) * (side / 8) + x / 8]
                 let fine = random.next()
-                let value = pow(fine, 3) * 0.75 + c * 0.25
+                let value = pow(fine, 3) * 0.85 + c * 0.08   // 굵은 결이 세면 얼룩져 보인다
                 let alpha = UInt8(min(255, value * (dark ? 34 : 22)))
                 let tone: UInt8 = dark ? UInt8(Double(alpha) * 0.25) : alpha   // 미리 곱한 알파
                 let offset = (y * side + x) * 4
@@ -170,6 +179,7 @@ enum Watercolor {
             blot(center: CGPoint(x: w * 0.9, y: h * 1.0), radius: w * 0.5, color: second,
                  in: cg, random: &random, layers: 30, opacity: 0.022)
         }
+        .blurred(radius: size.width * 0.07)
         cache[key] = image
         return image
     }
@@ -187,30 +197,41 @@ enum Watercolor {
         format.scale = 1
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             let cg = context.cgContext
-            theme.bottom.setFill()
+            theme.bottom.mixed(with: theme.top, 0.35).setFill()
             cg.fill(CGRect(origin: .zero, size: size))
+            let w = size.width, h = size.height, reach = max(w, h)
+            // 옆 색을 함께 풀어야 한 가지 색으로 탁해지지 않는다
+            let cool = theme.top.mixed(with: UIColor(hex: 0x4a55b8), 0.5)
+            let warm = theme.top.mixed(with: secondPigment(theme), 0.4)
             var random = Random(seed + "night")
-            let w = size.width, h = size.height
-            blot(center: CGPoint(x: w * 0.2, y: h * 0.05), radius: max(w, h) * 0.5, color: theme.top,
-                 in: cg, random: &random, opacity: 0.035)
-            blot(center: CGPoint(x: w * 0.9, y: h * 0.3), radius: max(w, h) * 0.3, color: theme.top,
-                 in: cg, random: &random, opacity: 0.028)
-            blot(center: CGPoint(x: w * 0.75, y: h * 0.12), radius: min(w, h) * 0.35, color: theme.accent,
-                 in: cg, random: &random, opacity: 0.014)
-            blot(center: CGPoint(x: w * 0.1, y: h * 0.6), radius: min(w, h) * 0.3, color: theme.accent,
-                 in: cg, random: &random, opacity: 0.01)
+            func pool(_ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: UIColor, _ strength: CGFloat) {
+                blot(center: CGPoint(x: w * (x + random.range(-0.08, 0.08)), y: h * (y + random.range(-0.04, 0.04))),
+                     radius: reach * size, color: color, in: cg, random: &random,
+                     layers: 12, opacity: strength, edge: false)
+            }
+            pool(0.1, 0.05, 0.36, theme.top, 0.1)
+            pool(0.95, 0.22, 0.3, cool, 0.09)
+            pool(0.3, 0.42, 0.22, warm, 0.05)
+            pool(0.85, 0.66, 0.24, theme.top, 0.06)
+            pool(0.1, 0.85, 0.2, cool, 0.04)
         }
+        // 젖은 종이에 떨어뜨린 물감처럼 경계 없이 번지게 한다. 딱딱한 얼룩이 남으면 곰팡이처럼 보인다.
+        .blurred(radius: min(size.width, size.height) * 0.11)
         cache[key] = image
         return image
     }
 
-    /// 흰 물감 한 덩이 (색을 입혀 쓰는 스프라이트용)
-    static let blotImage: UIImage = {
+    /// 흰 물방울 (색을 입혀 쓰는 스프라이트용). 가운데는 맑고 가장자리로 부드럽게 사라진다.
+    static let dropImage: UIImage = {
         let side: CGFloat = 160
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
-            var random = Random("blot")
-            blot(center: CGPoint(x: side / 2, y: side / 2), radius: side * 0.36, color: .white,
-                 in: context.cgContext, random: &random, layers: 26, opacity: 0.07)
+            let stops: [(at: CGFloat, alpha: CGFloat)] = [(0, 0.55), (0.45, 0.6), (0.7, 0.45), (0.88, 0.12), (1, 0)]
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: stops.map { UIColor.white.withAlphaComponent($0.alpha).cgColor } as CFArray,
+                                            locations: stops.map(\.at)) else { return }
+            let center = CGPoint(x: side / 2, y: side / 2)
+            context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                                                 endCenter: center, endRadius: side / 2, options: [])
         }
     }()
 
@@ -295,6 +316,27 @@ final class PaperView: UIView {
             UIView.transition(with: wash, duration: 0.45, options: .transitionCrossDissolve) { self.wash.image = image }
         } else {
             wash.image = image
+        }
+    }
+}
+
+extension UIImage {
+    private static let blurContext = CIContext()
+
+    /// 가장자리까지 고르게 흐린 그림
+    func blurred(radius: CGFloat) -> UIImage {
+        guard let cgImage else { return self }
+        let source = CIImage(cgImage: cgImage)
+        let soft = source.clampedToExtent().applyingGaussianBlur(sigma: Double(radius * scale))
+        guard let result = UIImage.blurContext.createCGImage(soft, from: source.extent) else { return self }
+        return UIImage(cgImage: result, scale: scale, orientation: .up)
+    }
+
+    /// 종이결을 덧입힌 그림. 흐리게 한 뒤에 입혀야 결이 살아 있다.
+    func withGrain() -> UIImage {
+        UIGraphicsImageRenderer(size: size).image { context in
+            draw(at: .zero)
+            Watercolor.drawGrain(in: context.cgContext, rect: CGRect(origin: .zero, size: size), dark: true)
         }
     }
 }
